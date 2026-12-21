@@ -417,10 +417,10 @@ export function prevBest(sessions, exId, excludeId) {
   for (const h of history(sessions, exId, null, excludeId)) { const b = bestOf(h); e1 = Math.max(e1, b.e1); r = Math.max(r, b.reps); }
   return { e1, r };
 }
-export const XP = { set: 10, session: 50, pr: 100, check: 15 };
+export const XP = { set: 10, session: 50, pr: 100, check: 15, round: 25 };
 export function xpOf(data, prs) {
   let xp = 0;
-  for (const s of data.sessions) if (s.status === "done") xp += XP.session + XP.set * sessionStats(s).sets;
+  for (const s of data.sessions) if (s.status === "done") xp += XP.session + XP.set * sessionStats(s).sets + XP.round * (s.box?.done || 0);
   return xp + XP.pr * prs.length + XP.check * data.recList.length;
 }
 const TITLES = [[18, "Leyenda"], [12, "Campeón"], [8, "Veterano"], [5, "Atleta"], [3, "Aprendiz"], [1, "Novato"]];

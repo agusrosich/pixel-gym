@@ -1,6 +1,6 @@
 # Pixel Gym
 
-App de entrenamiento de fuerza con estética pixel art animada: perfil, rutina con periodización, registro de series (peso, reps, RPE, RIR y descansos), biblioteca de ejercicios, progresión, recuperación, ayuno intermitente y estadísticas.
+App de entrenamiento de fuerza con estética pixel art animada: perfil, rutina con periodización, registro de series (peso, reps, RPE, RIR y descansos), biblioteca de ejercicios, progresión, recuperación, ayuno intermitente, modo boxeo y estadísticas.
 
 Se instala en el iPhone desde Safari (sin App Store) y manda **notificaciones push** los días de entrenamiento, usando GitHub Pages para la página y GitHub Actions para los avisos. Todo gratis.
 
@@ -87,6 +87,7 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
 | `manifest.webmanifest`, `icons/` | Nombre, ícono y modo pantalla completa al instalarla. |
 | `sw.js` | Service worker: guarda la app para usarla sin conexión y muestra las notificaciones. |
 | `js/fast.js` | Ayuno intermitente: protocolos, fases, calorías estimadas, estadísticas y horario de avisos. |
+| `js/boxing.js` | Modo boxeo: rounds y descansos, campana y tabla (sonidos generados en la app) y calorías estimadas. |
 | `js/push.js` | Pide permiso, crea las claves y la suscripción, y arma el código de avisos. |
 | `.github/workflows/avisos.yml` | Corre cada media hora en GitHub Actions. |
 | `.github/scripts/avisos.mjs` | Mira la hora en tu zona horaria y, si toca, manda el aviso con la librería `web-push`. |
@@ -103,6 +104,13 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
   50 días para evitarlo. Si igual se pausa: **Actions → Avisos → Enable workflow**.
 - El temporizador de descanso suena y vibra con la app abierta; el celular no se bloquea mientras hay una sesión en curso
   (si el sistema lo permite).
+- El modo boxeo (**Más → Boxeo**) tiene dos formas de sonar:
+  - **Pantalla apagada**: al tocar «Empezar», la app arma una sola pista de audio con todo el boxeo (silencio y cada sonido
+    en su segundo) y la reproduce como un podcast. Así sigue sonando con el celular bloqueado o en otra app, también en modo
+    silencio. Mientras suena, iOS pausa la música de otras apps. Probalo con «Probar sonidos» y bloqueando el celular: hay
+    versiones de iOS que cortan el audio de las apps instaladas desde Safari.
+  - **Con tu música**: la campana se mezcla con Spotify u otra app, pero solo suena con Pixel Gym abierta (la pantalla queda
+    prendida mientras corre el timer). En modo silencio puede no sonar.
 
 ## Actualizar la app
 

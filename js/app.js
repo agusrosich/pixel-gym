@@ -5,13 +5,14 @@ import * as ST from "./store.js";
 import { S } from "./store.js";
 import { iconURL, animate, mountFigure, mountDial, drawBody, bodyHit, makeHero, reduced } from "./pixel.js";
 import * as F from "./fast.js";
+import * as BX from "./boxing.js";
 import * as PU from "./push.js";
 import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, setupModal, lineChart, colChart, sweepCharts } from "./ui.js";
 
 {
   // ---------- constantes ----------
-  const VIEWS = ["perfil", "planificacion", "entrenamiento", "ejercicios", "progresion", "recuperacion", "ayuno", "estadisticas"];
-  const VN = { perfil: "Perfil", planificacion: "Planificación", entrenamiento: "Entrenamiento", ejercicios: "Ejercicios", progresion: "Progresión", recuperacion: "Recuperación", ayuno: "Ayuno", estadisticas: "Estadísticas" };
+  const VIEWS = ["perfil", "planificacion", "entrenamiento", "ejercicios", "progresion", "recuperacion", "ayuno", "boxeo", "estadisticas"];
+  const VN = { perfil: "Perfil", planificacion: "Planificación", entrenamiento: "Entrenamiento", ejercicios: "Ejercicios", progresion: "Progresión", recuperacion: "Recuperación", ayuno: "Ayuno", boxeo: "Boxeo", estadisticas: "Estadísticas" };
   const STATUS_N = { up: "Subí", keep: "Mantené", down: "Bajá", deload: "Descarga", new: "Primera vez" };
   const STATUS_I = { up: "up", keep: "keep", down: "down", deload: "deload", new: "star" };
   const SORE_N = ["Sin molestia", "Leve", "Media", "Fuerte"];
@@ -142,11 +143,11 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   }
   // Menú: barra de abajo con las secciones más usadas y «Más» con todas. En pantallas anchas entran todas.
   // Con el perfil hecho arrancan Entrenamiento y Ayuno; sin perfil, Perfil va primero.
-  const NAV = ["entrenamiento", "ayuno", "planificacion", "recuperacion", "progresion", "estadisticas", "ejercicios", "perfil"];
-  const NAV0 = ["perfil", "entrenamiento", "ayuno", "planificacion", "recuperacion", "progresion", "estadisticas", "ejercicios"];
+  const NAV = ["entrenamiento", "ayuno", "boxeo", "planificacion", "recuperacion", "progresion", "estadisticas", "ejercicios", "perfil"];
+  const NAV0 = ["perfil", "entrenamiento", "ayuno", "boxeo", "planificacion", "recuperacion", "progresion", "estadisticas", "ejercicios"];
   const BAR = ["entrenamiento", "ayuno", "planificacion", "progresion"], BAR0 = ["perfil", "entrenamiento", "ayuno", "planificacion"];
-  const VS = { entrenamiento: "Entrenar", ayuno: "Ayuno", planificacion: "Plan", recuperacion: "Recuperar", progresion: "Progreso", estadisticas: "Estadísticas", ejercicios: "Ejercicios", perfil: "Perfil" };
-  const VD = { entrenamiento: "La sesión de hoy y tu historial", ayuno: "Tu reloj de ayuno y la ventana de comida", planificacion: "Calendario, periodización y rutina", recuperacion: "Check-in de sueño, fatiga y molestias", progresion: "Cargas y repeticiones de la próxima sesión", estadisticas: "Evolución de fuerza, volumen y frecuencia", ejercicios: "Técnica, músculos y alternativas", perfil: "Tu personaje, tus datos y los avisos" };
+  const VS = { entrenamiento: "Entrenar", ayuno: "Ayuno", boxeo: "Boxeo", planificacion: "Plan", recuperacion: "Recuperar", progresion: "Progreso", estadisticas: "Estadísticas", ejercicios: "Ejercicios", perfil: "Perfil" };
+  const VD = { entrenamiento: "La sesión de hoy y tu historial", ayuno: "Tu reloj de ayuno y la ventana de comida", boxeo: "Timer de rounds con campana y calorías", planificacion: "Calendario, periodización y rutina", recuperacion: "Check-in de sueño, fatiga y molestias", progresion: "Cargas y repeticiones de la próxima sesión", estadisticas: "Evolución de fuerza, volumen y frecuencia", ejercicios: "Técnica, músculos y alternativas", perfil: "Tu personaje, tus datos y los avisos" };
   const noProfile = d => S.ready && !d?.profile;
   let navKey = "";
   function paintNav(d) {
@@ -180,7 +181,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       ${meter("Energía", st.ready == null ? 0 : st.ready / 100, st.ready == null ? "—" : String(st.ready), "hp " + info.k, `Preparación de hoy|${st.ready == null ? "Sin check-in" : st.ready + " de 100 · " + info.t}|${info.d}`)}
       <div class="hud-week"><span class="tag${st.wi?.deload ? " dl" : ""}">${esc(wk)}</span><span class="tag">Racha ${st.streak} sem</span></div>
       ${p ? `<a class="btn primary" href="#entrenamiento" id="hud-cta">${st.active ? "Seguir entrenando" : "Entrenar"}</a>` : `<a class="btn primary" href="#perfil" id="hud-cta">Crear personaje</a>`}
-      ${ui.view === "ayuno" ? "" : hudFast(d)}`;
+      ${ui.view === "boxeo" ? "" : hudBox()}${ui.view === "ayuno" ? "" : hudFast(d)}`;
     paintHero(d);
   }
   // Botón rápido para empezar o terminar el ayuno desde cualquier sección.
@@ -209,7 +210,12 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     else {
       const st = stats(d), p = d.profile, s = currentSession(d);
       const dp = dayPlan(d, st.t);
-      if (!p && ui.view !== "ayuno") { say = "¡Hola! Creá tu personaje"; anim = "flex"; }
+      if (bxRun && (!bxRun.fin || ui.view === "boxeo")) {
+        const { ph } = bxState();
+        anim = ph.k === "round" && !bxRun.paused && !bxRun.fin ? "box" : "guard";
+        say = bxRun.fin ? "¡Buen trabajo!" : bxRun.paused ? "En pausa" : ph.k === "prep" ? "¡Guantes puestos!" : ph.k === "round" ? `Round ${ph.i}: ¡dale!` : "Respirá y soltá los brazos";
+      } else if (ui.view === "boxeo") { anim = "guard"; say = "¿Unos rounds?"; }
+      else if (!p && ui.view !== "ayuno") { say = "¡Hola! Creá tu personaje"; anim = "flex"; }
       else if (s && s.status === "active") {
         const ex = s.ex.find(x => x.sets.some(z => !z.done)) || s.ex[s.ex.length - 1];
         const e = ex && EX[ex.ex];
@@ -217,7 +223,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       } else if (ui.view === "ayuno" && d.fast?.cur) {
         const fs = F.status(d.fast);
         if (fs.mode === "fast") { anim = fs.done || fs.pi >= 2 ? "flex" : "idle"; say = fs.done ? "¡Meta cumplida: a comer!" : fs.pi >= 2 ? "¡Quemando grasa!" : `Ayunando · ${F.PHASES[fs.pi].n.toLowerCase()}`; }
-        else { anim = "idle"; say = fs.over ? "Se cerró la ventana de comida" : "Ventana de comida abierta"; }
+        else { anim = "idle"; say = "Ventana de comida abierta"; }
       } else if (ui.view === "perfil") { anim = "flex"; say = `${p.name}, nivel ${st.lvl.n}`; }
       else if (dp.pending.length) { const e = EX[dp.pending[0].items[0]?.ex]; if (e) { anim = e.a; tool = e.tool; } say = "Hoy toca " + dp.pending[0].n; }
       else if (dp.doneHere.length) { anim = "flex"; say = "¡Misión cumplida!"; }
@@ -504,14 +510,14 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
         <div class="acts"><button class="btn primary big" data-act="start" data-day="${esc(day.id)}" data-date="${t}">Empezar entrenamiento</button><button class="btn" data-act="tr-skip" data-day="${esc(day.id)}">Hoy no puedo</button>${FREE}</div>`;
     } else if (dp.doneHere.length) {
       const s = dp.doneHere[dp.doneHere.length - 1], ss = L.sessionStats(s);
-      h += `<p class="big">¡Misión cumplida!</p><p>${esc(s.name)}: ${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}.</p><div class="acts">${FREE}</div>`;
+      h += `<p class="big">¡Misión cumplida!</p><p>${s.kind === "box" ? esc(boxLine(s)) : `${esc(s.name)}: ${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}`}.</p><div class="acts">${FREE}</div>`;
     } else {
       const nx = nextPlanned(d, L.addDays(t, 1)), gone = mv.filter(m => m.from === t);
       h += `<p class="big">Día de descanso</p>${gone.map(m => { const day = d.plan.days.find(x => x.id === m.id); return day ? `<p class="moved">${m.to ? `Pasaste <b>${esc(day.n)}</b> al ${esc(L.fdate(m.to))}.` : `Salteaste <b>${esc(day.n)}</b>.`} <button class="link" data-act="tr-undo" data-day="${esc(m.id)}" data-from="${m.from}">Deshacer</button></p>` : ""; }).join("")}
         <p class="muted">${nx ? `Próxima sesión: ${esc(nx.day.n)}, ${esc(dayLabel(nx.date))}.` : "No hay sesiones planificadas."}</p>`;
       h += `<div class="acts">${d.plan?.days.length ? `<button class="btn primary big" data-act="tr-want">Hoy quiero entrenar</button>` : ""}${FREE}</div>`;
     }
-    return h + `</section>`;
+    return h + `<a class="modecard" href="#boxeo">${ic("boxeo", "ico", "", 3)}<span><b>Modo boxeo</b><small>Rounds con campana, descanso y calorías</small></span><span class="go" aria-hidden="true">›</span></a></section>`;
   }
   // "mañana (mar 22 dic)", "el jue 24 dic"; toDay: "a mañana (mar 22 dic)", "al jue 24 dic".
   const dayLabel = date => { const t = L.today(); return date === L.addDays(t, 1) ? `mañana (${L.fdate(date)})` : date === L.addDays(t, -1) ? `ayer (${L.fdate(date)})` : "el " + L.fdate(date); };
@@ -538,6 +544,12 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   }
   function histItem(s, nPR) {
     const ss = L.sessionStats(s), id = esc(s.id);
+    if (s.kind === "box") {
+      const b = s.box || {};
+      return `<li><details id="h-${id}" data-hist="${id}"${ui.histOpen === s.id ? " open" : ""}><summary><span class="hd">${esc(L.fdate(s.date))}</span><b>${ic("boxeo", "ico", "")} Boxeo</b><span class="hm">${esc(`${b.done ?? 0}/${b.rounds ?? 0} rounds · ${NF0.format(b.kcal || 0)} kcal${ss.dur ? ` · ${ss.dur} min` : ""}`)}</span></summary>
+      <div class="hbody"><p>${esc(BX.intOf(b.int).n)} · rounds de ${esc(BX.mmss(b.round || 0))} · descanso ${esc(b.rest ? BX.mmss(b.rest) : "sin descanso")}</p>
+      <div class="row wrap"><button class="btn sm ghost" data-act="sess-del" data-id="${id}">Borrar</button></div></div></details></li>`;
+    }
     const lines = (s.ex || []).map(ex => { const e = EX[ex.ex], ds = L.doneSets(ex); return ds.length ? `<li><b>${esc(e?.n || ex.ex)}</b>: ${esc(L.lastStr({ sets: ds }, e?.unit))}</li>` : ""; }).join("");
     return `<li><details id="h-${id}" data-hist="${id}"${ui.histOpen === s.id ? " open" : ""}><summary><span class="hd">${esc(L.fdate(s.date))}</span><b>${esc(s.name)}</b><span class="hm">${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}</span>${nPR ? `<span class="prb">${ic("star", "ico", "Récords")} ${nPR}</span>` : ""}</summary>
       <div class="hbody"><ul>${lines}</ul>${s.srpe ? `<p>Esfuerzo de la sesión: ${s.srpe}/10</p>` : ""}${s.notes ? `<p class="note">${esc(s.notes)}</p>` : ""}
@@ -607,7 +619,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   const timer = { end: 0, total: 0, on: false, done: false };
   let actx = null;
   function ensureAudio() {
-    if (actx) { if (actx.state === "suspended") actx.resume().catch(() => {}); return; }
+    if (actx) { if (actx.state !== "running") actx.resume().catch(() => {}); return; }
     try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { actx = null; }
   }
   function beep() {
@@ -928,11 +940,12 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       btn = `<button class="btn primary big" data-act="fa-eat">Terminar ayuno</button>`;
       more = `<button class="link" data-act="fa-edit">Cambiar hora de inicio</button><button class="link" data-act="fa-cancel">Descartar ayuno</button>`;
       if (st.auto) note = `Arrancó solo cuando se cerró tu ventana de comida, ${esc(whenTxt(st.start))}. Si comiste después, tocá «Cambiar hora de inicio».`;
-      const b = F.burned(st.h, cfg, d.profile), dp = d.plan ? dayPlan(d, L.today()) : null;
+      const b = fastBurn(d, st), bxk = b.box, dp = d.plan ? dayPlan(d, L.today()) : null;
       side = `<h3>Hasta ahora</h3><div class="fa-tiles">
           <div class="kpi"><b id="fa-kcal">${NF0.format(b.kcal)}</b><span>kcal gastadas</span></div>
           <div class="kpi"><b id="fa-fat">${NF0.format(b.fatG)} g</b><span>de grasa usada</span></div>
           <div class="kpi fa-water"><b>${ic("gota", "ico", "", 2)} <span id="fa-wv">${st.water}</span></b><span>Vasos de agua</span><div class="row"><button class="btn sm" data-act="fa-water" data-d="-1" aria-label="Un vaso menos">−</button><button class="btn sm" data-act="fa-water" data-d="1" aria-label="Un vaso más">+</button></div></div></div>
+        ${bxk >= 1 ? `<p class="bxadd">${ic("boxeo", "ico", "")}<span>Incluye <b>${NF0.format(bxk)} kcal</b> extra del boxeo.</span></p>` : ""}
         <p class="hint">Estimación: ${F.bodyComplete(cfg) ? `tu metabolismo basal × actividad (${NF0.format(F.kcalPerHour(cfg, d.profile))} kcal por hora)` : d.profile ? `completá sexo, edad y altura en <a href="#perfil">tu perfil</a> para afinar el cálculo` : "completá sexo, edad, altura y peso en «Tu plan» para afinar el cálculo"}. La grasa es la parte de esa energía que, en promedio, sale de tus reservas.</p>
         ${dp?.pending.length ? `<p class="tipline">${ic("entrenamiento")}<span>Hoy entrenás. Si lo hacés en ayunas, tomá agua, bajá un poco la intensidad si te sentís flojo/a y comé proteína después de la sesión.</span></p>` : ""}`;
     } else if (st.mode === "eat") {
@@ -944,7 +957,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       const last = (f.log || []).slice().sort((a, b) => b.end - a.end)[0];
       if (last && Math.abs(last.end - st.start) < 60e3) {
         const hh = F.fastHours(last), ok = hh >= (last.goal || 16) - 0.25;
-        side = `<h3>Tu último ayuno</h3><div class="fa-tiles"><div class="kpi"><b>${esc(hTxt(hh))}</b><span>${ok ? "Meta cumplida" : `Meta de ${last.goal || 16} h`}</span></div><div class="kpi"><b>${NF0.format(F.burned(hh, cfg, d.profile).kcal)}</b><span>kcal gastadas</span></div></div>`;
+        side = `<h3>Tu último ayuno</h3><div class="fa-tiles"><div class="kpi"><b>${esc(hTxt(hh))}</b><span>${ok ? "Meta cumplida" : `Meta de ${last.goal || 16} h`}</span></div><div class="kpi"><b>${NF0.format(F.burned(hh, cfg, d.profile).kcal + boxExtra(d, last.start, last.end).kcal)}</b><span>kcal gastadas</span></div></div>`;
       }
     } else {
       state = "Sin ayuno en curso";
@@ -1082,7 +1095,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (m.dataset.k !== k) { schedule(); return; }
     if (st.mode === "fast") {
       set("fa-clock", clockH(st.h));
-      const b = F.burned(st.h, fcfgOf(d), d.profile);
+      const b = fastBurn(d, st);
       set("fa-kcal", NF0.format(b.kcal)); set("fa-fat", NF0.format(b.fatG) + " g");
     } else if (st.mode === "eat") set("fa-clock", clockH(st.left));
     set("fa-now", hhmm(Date.now()));
@@ -1165,6 +1178,264 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     return t;
   }
   function cycleSore(m) { const r = ui.rdraft; r.sore = { ...r.sore }; const v = ((r.sore[m] || 0) + 1) % 4; if (v) r.sore[m] = v; else delete r.sore[m]; ui.rdirty = true; render(); }
+
+  // ---------- BOXEO ----------
+  // El timer guarda marcas de tiempo (no cuenta ticks): si la app queda en segundo plano o se recarga, sigue donde iba.
+  const BXK = "pixelgym.box", BXR = "pixelgym.boxrun";
+  const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin espacio */ } };
+  let bxCfg = BX.normCfg(lsGet(BXK));
+  let bxRun = (() => { const r = lsGet(BXR); return r && r.cfg && r.t0 ? { ...r, cfg: BX.normCfg(r.cfg) } : null; })();
+  let bxTimer = 0, bxEv = null;
+  const bxSave = () => lsSet(BXR, bxRun);
+  const bxRunning = () => !!(bxRun && !bxRun.paused && !bxRun.fin);
+  const bxKg = d => d.profile?.bw || d.fast?.cfg?.weight || 70;
+  // Segundos desde «Empezar», sin las pausas. skew suma lo que saltaste de la preparación o de los descansos.
+  const bxEl = (r = bxRun, now = Date.now()) => Math.max(0, ((r.paused || now) - r.t0 - (r.pauseMs || 0)) / 1000 + (r.skew || 0));
+  function bxState(now = Date.now()) {
+    const r = bxRun, c = r.cfg, s = Math.min(bxEl(r, now), BX.total(c));
+    const ph = r.fin ? { k: "done", i: c.rounds, len: 0, left: 0 } : BX.phaseAt(c, s);
+    return { s, ph, key: [ph.k, ph.i, r.paused ? 1 : 0, r.fin ? 1 : 0].join("|") };
+  }
+  const bxLabel = (ph, c) => (ph.k === "prep" ? "Preparate" : ph.k === "round" ? `Round ${ph.i}\u00a0de\u00a0${c.rounds}` : ph.k === "rest" ? "Descanso" : "Terminado");
+  const bxNext = (ph, c) => (ph.k === "prep" ? `Ponete los guantes: arranca el round 1 de ${c.rounds}` : ph.k === "rest" ? `Después, round ${ph.i + 1} de ${c.rounds}`
+    : ph.i === c.rounds ? "¡Último round!" : `Después, ${c.rest ? `descanso de ${BX.mmss(c.rest)}` : `round ${ph.i + 1}`}`);
+  const bxEstimate = d => `${NF0.format(BX.kcal(bxCfg, BX.total(bxCfg), bxKg(d)))} kcal`;
+  const boxLine = s => { const b = s.box || {}; return `Boxeo: ${b.done ?? 0}/${b.rounds ?? 0} rounds · ${NF0.format(b.kcal || 0)} kcal`; };
+  // Calorías de más que sumó el boxeo entre from y to: lo que gastaste por encima de tu gasto de base,
+  // que el ayuno ya cuenta. Si el boxeo quedó a caballo del rango, se toma la parte que cae adentro.
+  function boxExtra(d, from, to) {
+    const base = F.kcalPerHour(fcfgOf(d), d.profile) / 3600e3;
+    let kcal = 0, fatK = 0;
+    for (const s of d.sessions) {
+      if (s.kind !== "box" || s.status !== "done" || !s.box?.kcal || !(s.end > s.start)) continue;
+      const a = Math.max(from, s.start), b = Math.min(to, s.end);
+      if (b <= a) continue;
+      const net = Math.max(0, s.box.kcal - base * (s.end - s.start)) * ((b - a) / (s.end - s.start));
+      kcal += net; fatK += net * F.fatAt(((a + b) / 2 - from) / 3600e3);
+    }
+    return { kcal, fatG: fatK / 9 };
+  }
+  // Lo gastado en el ayuno en curso, con lo extra del boxeo que hiciste mientras ayunabas.
+  function fastBurn(d, st) {
+    const b = F.burned(st.h, fcfgOf(d), d.profile), x = boxExtra(d, st.start, Date.now());
+    return { kcal: b.kcal + x.kcal, fatG: b.fatG + x.fatG, box: x.kcal };
+  }
+  function bxSound(k) {
+    ensureAudio();
+    if (actx) try { BX.play(actx, k); } catch { /* sin sonido */ }
+  }
+
+  // Modo «Pantalla apagada»: los sonidos salen de una sola pista con todo el boxeo (BX.trackBlob), que iOS
+  // deja sonar con el celular bloqueado. Mientras suena, el reloj de la app la sigue a ella; si se corta,
+  // vuelven los sonidos de Web Audio (solo con la app abierta) y aparece «Activar sonido».
+  let bxClips = null, bxClipsP = null, bxClipsFail = false, silentUrl = "";
+  const trk = { el: null, url: "", gen: 0, from: 0, cover: 0, len: 0, live: false, pending: false, at: 0, test: false };
+  const trkOn = () => !!trk.url && !trk.test && (trk.pending || (trk.live && !trk.el.paused && !trk.el.ended));
+  const trkHas = t => trkOn() && t >= trk.from - 0.05 && t <= trk.cover + 0.05;
+  function bxPrepClips() {
+    if (!bxClipsP) bxClipsP = BX.renderClips().then(c => { bxClips = c; bxClipsFail = !c; return c; }).catch(() => { bxClipsFail = true; return null; });
+    return bxClipsP;
+  }
+  function trkEl() {
+    if (trk.el) return trk.el;
+    const el = (trk.el = new Audio());
+    el.preload = "auto";
+    el.addEventListener("playing", () => { trk.live = true; trk.pending = false; bxAlign(); bxSndSync(); });
+    el.addEventListener("waiting", () => { if (trk.url) { trk.live = false; trk.pending = true; trk.at = Date.now(); } });
+    el.addEventListener("pause", () => { if (el.paused) { trk.live = trk.pending = false; bxSndSync(); } });
+    el.addEventListener("error", () => { if (trk.url && el.error) { trk.live = trk.pending = false; bxSndSync(); } });
+    el.addEventListener("ended", () => { if (el.ended) { trk.live = false; trkStop(); bxSndSync(); } });
+    return el;
+  }
+  function trkPlayEl() {
+    const g = trk.gen;
+    trk.pending = true; trk.at = Date.now();
+    const p = trk.el.play();
+    if (p?.catch) p.catch(() => { if (g === trk.gen) { trk.live = trk.pending = false; bxSndSync(); } });
+  }
+  function trkLoad(tr, from, test) {
+    const el = trkEl(), old = trk.url;
+    trk.gen++;
+    Object.assign(trk, { url: URL.createObjectURL(tr.blob), from, cover: from + tr.cover, len: tr.len, test, live: false });
+    el.src = trk.url;
+    if (old) URL.revokeObjectURL(old);
+    trkPlayEl(); trkMeta(test); bxSndSync();
+  }
+  function trkStop() {
+    trk.gen++;
+    const el = trk.el;
+    if (el && trk.url) { el.pause(); el.removeAttribute("src"); el.load(); }
+    if (trk.url) URL.revokeObjectURL(trk.url);
+    Object.assign(trk, { url: "", live: false, pending: false, test: false });
+    const ms = navigator.mediaSession;
+    if (ms) try { ms.metadata = null; } catch { /* nada */ }
+  }
+  // Si queda poco (las tres campanas del final), la pista termina sola.
+  const trkStopSoon = () => { if (trk.url && !trk.test && trk.len - trk.el.currentTime > 8) trkStop(); };
+  // Dentro de un toque, iOS deja arrancar el reproductor: si la pista todavía no está lista, lo destraba con un audio mudo.
+  function trkUnlock() {
+    const el = trkEl();
+    if (trk.url) return;
+    try { if (!silentUrl) silentUrl = URL.createObjectURL(BX.silentBlob()); el.src = silentUrl; el.play()?.catch?.(() => {}); } catch { /* nada */ }
+  }
+  // Pista del boxeo desde el segundo s. Conviene llamarla en un toque: es cuando iOS deja empezar un audio.
+  function trkStart(s = bxEl()) {
+    const r = bxRun;
+    if (!r || r.fin || r.paused || !r.cfg.bg) return;
+    if (!bxClips) {
+      if (bxClipsFail) { toast("Este navegador no deja sonar la campana con la pantalla apagada: dejá Pixel Gym abierta."); return; }
+      trkUnlock();
+      bxPrepClips().then(c => { if (c && bxRunning() && bxRun.cfg.bg && !trkOn()) trkStart(); });
+      return;
+    }
+    const evs = BX.events(r.cfg).filter(e => e.t >= s - 0.05).map(e => ({ t: Math.max(0, e.t - s), k: e.k }));
+    if (evs.length) trkLoad(BX.trackBlob(evs, bxClips), s, false);
+  }
+  // Controles de la pantalla bloqueada: pausar ahí pausa también el timer.
+  function trkMeta(test) {
+    const ms = navigator.mediaSession;
+    if (!ms || typeof MediaMetadata === "undefined") return;
+    try {
+      const c = bxRun?.cfg || bxCfg;
+      ms.metadata = new MediaMetadata({ title: test ? "Prueba de sonido" : `Boxeo: ${c.rounds} rounds de ${BX.mmss(c.round)}`, artist: "Pixel Gym", artwork: [{ src: "icons/icon-512.png", sizes: "512x512", type: "image/png" }] });
+      ms.setActionHandler("pause", () => { if (bxRunning() && !trk.test) ACT["bx-pause"](); else trk.el?.pause(); });
+      ms.setActionHandler("play", () => { if (bxRun?.paused && !bxRun.fin && !trk.test) ACT["bx-pause"](); else if (trk.url) trkPlayEl(); });
+      for (const a of ["seekbackward", "seekforward", "seekto", "previoustrack", "nexttrack"]) try { ms.setActionHandler(a, null); } catch { /* no la tiene */ }
+    } catch { /* sin controles en la pantalla bloqueada */ }
+  }
+  // Con la pista sonando, el timer se acomoda a ella (lo que importa es lo que escuchás).
+  function bxAlign() {
+    const r = bxRun;
+    if (!r || r.fin || r.paused || !trk.live || trk.test || !trk.url || trk.el.paused) return;
+    const d = trk.from + trk.el.currentTime - bxEl(r);
+    if (Math.abs(d) > 0.15) { r.skew = (r.skew || 0) + d; bxSave(); }
+  }
+  // Muestra «Podés bloquear el celular» o «Activar sonido» según cómo está el audio, y ajusta el bloqueo de pantalla.
+  function bxSndPaint() {
+    const r = bxRun, on = !!r && !r.fin && !r.paused, ok = r?.cfg.bg ? trkOn() : !!actx && actx.state === "running";
+    const sn = $("#bx-snd"), bg = $("#bx-bg");
+    if (sn) sn.hidden = !on || ok;
+    if (bg) bg.hidden = !on || !ok;
+  }
+  function bxSndSync() { bxSndPaint(); wakeSync(); }
+
+  function bxStartTick() { if (!bxTimer) bxTimer = setInterval(bxTick, 200); }
+  function bxStopTick() { if (bxTimer) { clearInterval(bxTimer); bxTimer = 0; } }
+  function bxTick() {
+    if (!bxRunning()) { bxStopTick(); return; }
+    if (trk.pending && Date.now() - trk.at > 4000) { trk.pending = false; bxSndSync(); } // no arrancó: queda Web Audio
+    bxAlign();
+    const r = bxRun, c = r.cfg, { s, ph, key } = bxState();
+    // Los sonidos atrasados más de 1,5 s (la app estuvo en segundo plano) se saltean en silencio.
+    // Si la pista está sonando, el sonido ya viene en ella.
+    if (!bxEv || bxEv.c !== c) bxEv = { c, list: BX.events(c) };
+    let rang = false;
+    for (const e of bxEv.list) if (e.t > (r.fired ?? -1) && e.t <= s) { if (s - e.t < 1.5 && !trkHas(e.t)) bxSound(e.k); rang = true; }
+    r.fired = s;
+    if (rang) bxSave();
+    if (s >= BX.total(c)) { bxEnd(true); return; }
+    const set = (id, v) => { const el = $("#" + id); if (el && el.textContent !== v) el.textContent = v; };
+    const left = BX.mmss(Math.ceil(ph.left));
+    const hb = $("#hud-box");
+    if (hb) { if (hb.dataset.k !== key) schedule(); else set("hb-clock", left); }
+    const m = $("#bx-run");
+    if (!m) return;
+    if (m.dataset.k !== key) { schedule(); return; }
+    set("bx-clock", left);
+    $("#bx-clock")?.classList.toggle("warn", ph.k === "round" && ph.left <= BX.WARN_S);
+    const fill = $("#bx-fill");
+    if (fill) fill.style.width = (ph.len ? 100 * (1 - ph.left / ph.len) : 100).toFixed(1) + "%";
+    set("bx-kcal", NF0.format(BX.kcal(c, s, bxKg(ST.data()))));
+    set("bx-el", BX.mmss(s - BX.PREP_S));
+    bxSndPaint();
+  }
+  function bxEnd(natural) {
+    if (!bxRun || bxRun.fin) return;
+    if (!bxRun.paused) bxRun.paused = Date.now();
+    bxRun.fin = true; bxSave(); bxStopTick(); wakeSync();
+    if (!natural || !trkOn()) trkStop(); // si terminó solo, la pista sigue hasta que suenen las tres campanas
+    if (natural) cheer();
+    render();
+  }
+  // iOS pausa el audio cuando la app pasa a segundo plano: al volver (o con cualquier toque) lo retomamos.
+  document.addEventListener("pointerdown", () => { if (bxRun && !bxRun.fin && (!actx || actx.state !== "running")) ensureAudio(); }, true);
+  // Si la pista se cortó, el primer toque (o volver a la app) la arranca de nuevo, como mucho una vez cada 3 s.
+  let trkRetry = 0;
+  const trkCut = () => bxRunning() && bxRun.cfg.bg && !trkOn() && !bxClipsFail;
+  for (const ev of ["touchend", "click"]) document.addEventListener(ev, () => { if (trkCut() && Date.now() - trkRetry > 3000) { trkRetry = Date.now(); trkStart(); } }, true);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !bxRunning()) return;
+    ensureAudio();
+    if (trkCut()) trkStart(); // sin un toque puede no arrancar: entonces queda «Activar sonido»
+    bxTick();
+  });
+
+  VIEW.boxeo = d => {
+    if (bxCfg.bg || bxRun?.cfg.bg) bxPrepClips();
+    const lead = `<p class="lead">Timer de rounds con campana, como en el gimnasio. Lo que hacés se guarda en tu historial de entrenamiento${d.fast?.cfg?.ok ? " y, si estás ayunando, suma sus calorías a tu ayuno" : ""}.</p>`;
+    return `<h1 class="vt">Boxeo</h1>${bxRun ? (bxRun.fin ? bxDone(d) : bxLive(d)) : lead + bxSetup(d)}${bxHistory(d)}`;
+  };
+  function bxSetup(d) {
+    const c = bxCfg, kg = bxKg(d);
+    const step = (k, label, val, lo, hi) => `<div class="fld"><span id="bx-${k}-l">${label}</span><div class="stepper" role="group" aria-labelledby="bx-${k}-l"><button class="btn sm" id="bx-${k}-m" data-act="bx-n" data-k="${k}" data-d="-1" aria-label="Menos"${c[k] > lo ? "" : " disabled"}>−</button><output aria-live="polite">${val}</output><button class="btn sm" id="bx-${k}-p" data-act="bx-n" data-k="${k}" data-d="1" aria-label="Más"${c[k] < hi ? "" : " disabled"}>+</button></div></div>`;
+    return `<section class="panel bx-cfg"><h2>Tu entrenamiento</h2>
+      <div class="bx-steps">${step("rounds", "Rounds", c.rounds, ...BX.LIM.rounds)}${step("round", "Duración del round", BX.mmss(c.round), ...BX.LIM.round)}${step("rest", "Descanso", c.rest ? BX.mmss(c.rest) : "Sin descanso", ...BX.LIM.rest)}</div>
+      <fieldset class="fs"><legend>Qué vas a hacer</legend><div class="seg">${BX.INT.map(x => radioChip("bx-int", x.id, x.n, c.int === x.id)).join("")}</div></fieldset>
+      <fieldset class="fs"><legend>Sonido</legend><div class="seg">${radioChip("bx-mode", "bg", "Pantalla apagada", c.bg)}${radioChip("bx-mode", "fg", "Con tu música", !c.bg)}</div><p class="hint bx-mh" id="bx-mode-h">${esc(bxModeHint(c.bg))}</p></fieldset>
+      <dl class="bx-sum"><div><dt>Tiempo total</dt><dd>${BX.mmss(BX.total(c) - BX.PREP_S)}</dd></div><div><dt>Calorías estimadas</dt><dd id="bx-kc">${bxEstimate(d)}</dd></div></dl>
+      <p class="hint">Calculadas con ${esc(L.fnum(kg))} kg${d.profile?.bw ? "" : " (cargá tu peso en Perfil para afinarlas)"} y el gasto típico de cada actividad.</p>
+      <h3>Cómo suena</h3>
+      <ul class="bx-sounds"><li><b>Una campana</b><span>Empieza el round.</span></li><li><b>Tabla × 3</b><span>Faltan 10 segundos.</span></li><li><b>Tres campanas</b><span>Terminó el round.</span></li></ul>
+      <div class="acts"><button class="btn primary big" data-act="bx-start">Empezar</button><button class="btn" data-act="bx-test">Probar sonidos</button></div>
+      <p class="hint" id="bx-hint">${esc(bxHint(c.bg))}</p></section>`;
+  }
+  const bxModeHint = bg => (bg ? "Suena aunque bloquees el celular o cambies de app, y también en modo silencio. Mientras corre, iOS pausa la música de otras apps."
+    : "Se mezcla con tu música de Spotify u otra app, pero solo suena con Pixel Gym abierta: la pantalla queda prendida mientras corre el timer.");
+  const bxHint = bg => (bg ? `Conectá los auriculares. Antes del primer round tenés ${BX.PREP_S} segundos para ponerte los guantes. Para comprobar que tu iPhone la deja sonar con la pantalla apagada, tocá «Probar sonidos» y bloquealo enseguida.`
+    : `Conectá los auriculares y sacá el iPhone del modo silencio. Antes del primer round tenés ${BX.PREP_S} segundos para ponerte los guantes.`);
+  function bxLive(d) {
+    const r = bxRun, c = r.cfg, { s, ph, key } = bxState(), warn = ph.k === "round" && ph.left <= BX.WARN_S;
+    const pct = ph.len ? 100 * (1 - ph.left / ph.len) : 100, w = BX.work(c, s);
+    const pips = Array.from({ length: c.rounds }, (_, i) => `<li class="${i + 1 < ph.i || (ph.k === "rest" && i + 1 === ph.i) ? "ok" : ph.k === "round" && i + 1 === ph.i ? "now" : ""}"></li>`).join("");
+    const skip = !r.paused && (ph.k === "prep" || ph.k === "rest") ? `<button class="btn" data-act="bx-skip">${ph.k === "prep" ? "Empezar ya" : "Saltar descanso"}</button>` : "";
+    return `<section class="panel bx-run ${ph.k}${r.paused ? " paused" : ""}" id="bx-run" data-k="${key}" aria-label="Timer de boxeo">
+      ${r.paused ? `<p class="bx-ptag"><span class="tag">En pausa</span></p>` : ""}<p class="bx-state">${esc(bxLabel(ph, c))}</p><p class="bx-sub">${esc(bxNext(ph, c))}</p>
+      <p class="bx-clock${warn ? " warn" : ""}" id="bx-clock" role="timer" aria-live="off">${BX.mmss(Math.ceil(ph.left))}</p>
+      <div class="bx-bar" aria-hidden="true"><span id="bx-fill" style="width:${pct.toFixed(1)}%"></span>${ph.k === "round" && c.round > BX.WARN_S + 5 ? `<i style="left:${(100 * (1 - BX.WARN_S / c.round)).toFixed(1)}%"></i>` : ""}</div>
+      <ol class="bx-pips" aria-label="${esc(`Rounds hechos: ${w.done} de ${c.rounds}`)}">${pips}</ol>
+      <dl class="bx-stats"><div><dt>Calorías</dt><dd id="bx-kcal">${NF0.format(BX.kcal(c, s, bxKg(d)))}</dd></div><div><dt>Tiempo</dt><dd id="bx-el">${BX.mmss(s - BX.PREP_S)}</dd></div><div><dt>Total</dt><dd>${BX.mmss(BX.total(c) - BX.PREP_S)}</dd></div></dl>
+      ${c.bg ? `<p class="bx-bg" id="bx-bg"${!r.paused && trkOn() ? "" : " hidden"}>Podés bloquear el celular: la campana sigue sonando.</p>` : ""}
+      <p class="bx-snd" id="bx-snd"${r.paused || (c.bg ? trkOn() : actx && actx.state === "running") ? " hidden" : ""}><button class="btn sm" data-act="bx-sound">Activar sonido</button><span>${c.bg ? "La campana se cortó: tocá el botón para que vuelva a sonar, también con la pantalla apagada." : "El sonido está en pausa: tocá el botón para que vuelva la campana."}</span></p>
+      <div class="acts"><button class="btn primary big" data-act="bx-pause">${r.paused ? "Seguir" : "Pausa"}</button>${skip}<button class="btn ghost" data-act="bx-stop">Terminar</button></div>
+    </section>`;
+  }
+  function bxDone(d) {
+    const r = bxRun, c = r.cfg, s = Math.min(bxEl(r), BX.total(c)), w = BX.work(c, s), kc = BX.kcal(c, s, bxKg(d)), act = Math.max(0, s - BX.PREP_S);
+    const gain = L.XP.session + L.XP.round * w.done, fs = d.fast?.cfg?.ok ? F.status(d.fast) : null;
+    const net = Math.max(0, kc - (F.kcalPerHour(fcfgOf(d), d.profile) * act) / 3600);
+    return `<section class="panel bx-done"><h2>${w.done >= c.rounds ? "¡Terminaste!" : "Boxeo terminado"}</h2>
+      <div class="finsum"><div><b>${w.done}/${c.rounds}</b><span>rounds</span></div><div><b>${BX.mmss(act)}</b><span>de entrenamiento</span></div><div><b>${NF0.format(kc)}</b><span>kcal</span></div><div><b>+${gain}</b><span>XP</span></div></div>
+      <p>Al guardarlo queda en tu historial de entrenamiento${fs?.mode === "fast" ? ` y suma <b>${NF0.format(net)} kcal</b> a tu ayuno en curso (lo que gastaste por encima de tu gasto de base)` : ""}.</p>
+      <div class="acts"><button class="btn primary big" data-act="bx-save">Guardar</button><button class="btn ghost" data-act="bx-drop">Descartar</button></div></section>`;
+  }
+  function bxHistory(d) {
+    const list = d.sessions.filter(s => s.kind === "box" && s.status === "done").slice(-5).reverse();
+    if (!list.length) return "";
+    return `<section class="panel"><h2>Tus últimos boxeos</h2><ul class="prs">${list.map(s => { const b = s.box || {}; return `<li><span><b>${esc(cap(L.fdate(s.date)))}</b> · ${b.done ?? 0}/${b.rounds ?? 0} rounds de ${esc(BX.mmss(b.round || 0))}<br><small>${esc(BX.intOf(b.int).n)} · ${NF0.format(b.kcal || 0)} kcal</small></span></li>`; }).join("")}</ul></section>`;
+  }
+  // Franja del HUD: el timer sigue a la vista si te vas a otra sección.
+  function hudBox() {
+    if (!bxRun) return "";
+    const { ph, key } = bxState(), c = bxRun.cfg;
+    let txt, btn;
+    if (bxRun.fin) { txt = `<b>Boxeo</b><span>terminado</span><small>guardalo en tu historial</small>`; btn = `<a class="btn sm primary" href="#boxeo">Ver</a>`; }
+    else {
+      txt = `<b id="hb-clock">${BX.mmss(Math.ceil(ph.left))}</b><span>${ph.k === "prep" ? "preparate" : ph.k === "round" ? `round ${ph.i} de ${c.rounds}` : "descanso"}</span><small>${bxRun.paused ? "boxeo en pausa" : "boxeo"}</small>`;
+      btn = `<button class="btn sm${bxRun.paused ? " primary" : ""}" data-act="bx-pause">${bxRun.paused ? "Seguir" : "Pausa"}</button>`;
+    }
+    return `<div class="hud-fast box ${ph.k}" id="hud-box" data-k="${key}"><a class="hf-t" href="#boxeo" aria-label="Ver el timer de boxeo">${ic("boxeo")}<span>${txt}</span></a>${btn}</div>`;
+  }
 
   // ---------- ESTADÍSTICAS ----------
   VIEW.estadisticas = d => {
@@ -1655,6 +1926,86 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   };
   ACT["fa-del"] = b => fastSave(f => { f.log = f.log.filter(x => x.id !== b.dataset.id); });
   ACT["fa-more"] = () => { ui.fastN += 20; render(); };
+  // boxeo
+  ACT["bx-n"] = b => {
+    const k = b.dataset.k, id = b.id;
+    bxCfg = BX.normCfg({ ...bxCfg, [k]: bxCfg[k] + (k === "rounds" ? 1 : 15) * +b.dataset.d });
+    lsSet(BXK, bxCfg); render();
+    const nb = $("#" + id);
+    if (nb && !nb.disabled) nb.focus({ preventScroll: true });
+  };
+  ACT["bx-test"] = () => {
+    ensureAudio();
+    if (bxCfg.bg && !bxRun) {
+      // Con la pista de verdad: si la campana suena con el celular bloqueado, el modo funciona en este iPhone.
+      if (!bxClips) {
+        if (bxClipsFail) { toast("Este navegador no deja sonar la campana con la pantalla apagada: elegí «Con tu música»."); return; }
+        trkUnlock(); bxPrepClips().then(c => { if (c) ACT["bx-test"](); });
+        return;
+      }
+      trkLoad(BX.trackBlob(BX.TEST_EVS, bxClips), 0, true);
+      toast("Bloqueá el celular: en 5 segundos suena la campana, después la tabla y las tres campanas.");
+      return;
+    }
+    if (!actx) { toast("Este navegador no deja reproducir sonidos."); return; }
+    BX.unlock(actx);
+    const t = actx.currentTime + 0.1;
+    BX.play(actx, "bell", t); BX.play(actx, "clap", t + 2.4); BX.play(actx, "end", t + 3.8);
+    toast("Campana, tabla y tres campanas.");
+  };
+  ACT["bx-start"] = () => {
+    ensureAudio();
+    if (actx) BX.unlock(actx);
+    bxRun = { cfg: { ...bxCfg }, t0: Date.now(), paused: 0, pauseMs: 0, skew: 0, fired: -1, fin: false };
+    trkStart(0);
+    bxSave(); bxStartTick(); wakeSync(); render(); scrollToMain();
+  };
+  ACT["bx-pause"] = () => {
+    if (!bxRun || bxRun.fin) return;
+    if (bxRun.paused) {
+      bxRun.pauseMs += Date.now() - bxRun.paused; bxRun.paused = 0; ensureAudio(); bxStartTick();
+      // La pista quedó donde la pausaste: sigue desde ahí. Si no coincide con el timer, se arma de nuevo.
+      if (bxRun.cfg.bg) { const s = bxEl(); if (trk.url && !trk.test && Math.abs(trk.from + trk.el.currentTime - s) < 0.5) trkPlayEl(); else trkStart(s); }
+    } else { bxRun.paused = Date.now(); bxStopTick(); if (trk.url) trk.el.pause(); }
+    bxSave(); wakeSync(); render();
+  };
+  ACT["bx-skip"] = () => {
+    if (!bxRunning()) return;
+    const { s, ph } = bxState();
+    if (ph.k !== "prep" && ph.k !== "rest") return;
+    bxRun.skew += ph.left; bxRun.fired = s + ph.left - 0.001;
+    trkStart(); // la pista nueva arranca con la campana del round
+    bxSave(); bxTick(); render();
+  };
+  ACT["bx-sound"] = () => {
+    ensureAudio();
+    if (actx) BX.unlock(actx);
+    if (bxRunning() && bxRun.cfg.bg && !trkOn()) trkStart();
+    setTimeout(bxSndPaint, 300);
+  };
+  ACT["bx-stop"] = () => {
+    if (!bxRun || bxRun.fin) return;
+    const w = BX.work(bxRun.cfg, bxState().s);
+    if (w.roundS < 5) { bxRun = null; bxSave(); bxStopTick(); trkStop(); wakeSync(); render(); toast("Boxeo cancelado."); return; }
+    openModal({ title: "¿Terminar el boxeo?", body: `<p>Llevás ${esc(BX.mmss(w.roundS))} de rounds. Podés guardar lo que hiciste hasta ahora.</p>`, actions: [{ t: "Terminar", act: "bx-stop-yes", primary: true }, { t: "Seguir boxeando", act: "modal-close" }] });
+  };
+  ACT["bx-stop-yes"] = () => { closeModal(); bxEnd(false); };
+  ACT["bx-save"] = () => {
+    if (!bxRun?.fin) return;
+    const d = ST.data(), r = bxRun, c = r.cfg, s = Math.min(bxEl(r), BX.total(c)), w = BX.work(c, s), it = BX.intOf(c.int);
+    const end = r.paused || Date.now(), act = Math.max(1, s - BX.PREP_S);
+    const sess = { id: L.uid(), kind: "box", date: L.dstr(new Date(r.t0)), name: "Boxeo", status: "done", start: Math.round(end - act * 1000), end, ex: [], srpe: it.rpe,
+      box: { rounds: c.rounds, done: w.done, round: c.round, rest: c.rest, int: c.int, kcal: Math.round(BX.kcal(c, s, bxKg(d))), fight: Math.round(w.roundS) } };
+    const before = stats(d).lvl.n, gain = L.XP.session + L.XP.round * w.done;
+    bxRun = null; bxSave(); trkStopSoon();
+    ST.saveSession(sess);
+    const lv = stats(ST.data()).lvl;
+    if (lv.n > before) openModal({ title: `¡Subiste a nivel ${lv.n}!`, body: `<p>Ahora sos ${esc(lv.title.toLowerCase())}. Ganaste ${gain} XP con este boxeo.</p>`, actions: [{ t: "¡Vamos!", act: "modal-close", primary: true }] });
+    else toast(`Boxeo guardado: +${gain} XP.`, "gold");
+    render();
+  };
+  ACT["bx-drop"] = () => openModal({ title: "¿Descartar este boxeo?", body: `<p>No se guarda en tu historial ni suma calorías.</p>`, actions: [{ t: "Descartar", act: "bx-drop-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });
+  ACT["bx-drop-yes"] = () => { closeModal(); bxRun = null; bxSave(); trkStopSoon(); render(); toast("Boxeo descartado."); };
   ACT["fa-w-add"] = () => {
     const kg = L.parseNum($("#fa-wkg")?.value);
     if (kg == null || kg < 30 || kg > 300) { toast("Escribí tu peso en kg (entre 30 y 300)."); $("#fa-wkg")?.focus(); return; }
@@ -1700,6 +2051,15 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   });
   document.addEventListener("change", e => {
     const el = e.target;
+    if (el.name === "bx-int") { bxCfg = BX.normCfg({ ...bxCfg, int: el.value }); lsSet(BXK, bxCfg); const k = $("#bx-kc"); if (k) k.textContent = bxEstimate(ST.data()); return; }
+    if (el.name === "bx-mode") {
+      bxCfg = BX.normCfg({ ...bxCfg, bg: el.value === "bg" }); lsSet(BXK, bxCfg);
+      const h = $("#bx-mode-h"), h2 = $("#bx-hint");
+      if (h) h.textContent = bxModeHint(bxCfg.bg);
+      if (h2) h2.textContent = bxHint(bxCfg.bg);
+      if (bxCfg.bg) bxPrepClips(); else if (trk.test) trkStop();
+      return;
+    }
     if (el.closest("#pf")) {
       ui.pdraft = readProfileForm();
       if (el.type === "radio" || el.type === "checkbox") { const f = ui.pdraft, pd = f.prefDays, hint = $("#pf-hint"); if (hint) hint.textContent = !pd.length ? "Si no elegís, repartimos los días en la semana." : pd.length === f.days ? "Perfecto: usamos esos días." : `Elegiste ${plural(pd.length, "día", "días")} y entrenás ${f.days}: si no coinciden, usamos los días sugeridos.`; }
@@ -1804,6 +2164,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     S.onToast = m => toast(m);
     addEventListener("hashchange", route);
     route();
+    if (bxRunning()) { bxStartTick(); if (bxRun.cfg.bg) bxPrepClips(); } // la pista vuelve con el primer toque
     ST.init();
     setupApp();
   }
@@ -1812,7 +2173,8 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   let wake = null, wakeBusy = false, updateReady = false;
   async function wakeSync() {
     if (!navigator.wakeLock || wakeBusy) return;
-    const want = document.visibilityState === "visible" && S.ready && !S.demoOn && ST.data().sessions.some(s => s.status === "active");
+    // En el boxeo con la pista sonando, la pantalla se puede apagar sola: la campana sigue igual.
+    const want = document.visibilityState === "visible" && ((S.ready && !S.demoOn && ST.data().sessions.some(s => s.status === "active")) || (bxRunning() && !(bxRun.cfg.bg && trkOn())));
     wakeBusy = true;
     try {
       if (want && !wake) { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => { wake = null; }); }

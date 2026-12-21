@@ -69,6 +69,7 @@ const ICONS = {
   ayuno: ["aaaaaaa", ".wgggw.", "..wgw..", "...g...", "..w.w..", ".w.g.w.", "wggggg.", "aaaaaaa"],
   fuego: ["...c...", "..cc...", "..ccc.c", ".cgcccc", ".cggcc.", "ccgggcc", "ccgwgcc", ".cgggc."],
   gota: ["...a...", "..aaa..", ".aaaaa.", "aawaaaa", "aawaaaa", ".aaaaa.", "..aaa.."],
+  boxeo: ["..ccccc..", ".ccccccc.", "cccwccccc", "ccwcccccc", "ccccccccc", "c.ccccccc", ".cccccccc", "..wwwwww.", "..wwwwww."],
   mas: ["aaaa.gggg", "aaaa.gggg", "aaaa.gggg", "aaaa.gggg", ".........", "cccc.wwww", "cccc.wwww", "cccc.wwww", "cccc.wwww"]
 };
 const iconCache = {};
@@ -149,6 +150,8 @@ export const TPL = {
   idle: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32.7], t: 0, w: [31, 33.7], a: [30, 50] }], dur: 2.6 },
   flex: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32], t: 0, w: [37, 13], a: [30, 50] }], ep: [1, 0.3], sides: { arm: 1 }, tempo: [0.5, 0.7, 0.9, 0.8], dur: 2.8 },
   cheer: { f: [{ h: [30, 32], t: 0, w: [35, 9], a: [30, 50] }, { h: [30, 29], t: 0, w: [36, 6], a: [30, 47] }], ep: [1, 0.3], dur: 0.7 },
+  box: { f: [{ h: [29, 34], t: 8, w: [13.5, -2.5], w2: [4, -3], a: [36, 50], a2: [23, 50] }, { h: [30.5, 34], t: 15, w: [5, -4], w2: [13, -2], a: [36, 50], a2: [23, 50] }], hr: 1, ep: [-0.4, 1], ep2: [-0.4, 1], eq: ["bag", "gloves"], lab: ["Jab", "Directo"], tempo: [0.18, 0.32, 0.18, 0.32], dur: 0.9 },
+  guard: { f: [{ h: [29, 34], t: 8, w: [5, -4], w2: [3, -3], a: [36, 50], a2: [23, 50] }, { h: [29, 35], t: 9, w: [5, -3.4], w2: [3, -2.4], a: [36, 50], a2: [23, 50] }], hr: 1, ep: [-0.4, 1], ep2: [-0.4, 1], eq: ["bag", "gloves"], dur: 1.6 },
   squat: { f: [{ h: [30, 32], t: 0, w: [-2, 0], a: [30, 50] }, { h: [22, 42], t: 45, w: [-2, 0], a: [30, 50] }], hr: 1, ep: [0, 1], eq: ["plateBack"], lab: ["Bajada", "Subida"], dur: 2.6 },
   goblet: { f: [{ h: [30, 32], t: 0, w: [4, 4], a: [30, 50] }, { h: [23, 43], t: 25, w: [4, 4], a: [30, 50] }], hr: 1, ep: [0.3, 1], eq: ["tool"], lab: ["Bajada", "Subida"], dur: 2.6 },
   bwsquat: { f: [{ h: [30, 32], t: 0, w: [11, 1], a: [30, 50] }, { h: [23, 43], t: 35, w: [11, 1], a: [30, 50] }], hr: 1, ep: [0, 1], lab: ["Bajada", "Subida"], dur: 2.4 },
@@ -267,6 +270,14 @@ const EQD = {
   plateBack: { f(g, J) { plate(g, add(add(J.sho, dir(J.t - 90), 2), [0, -1]), 5); } },
   plateHip: { f(g, J) { plate(g, add(J.hip, [1, -4]), 5); } },
   tool: { f(g, J, tpl, tool) { drawTool(g, J.hand, tool); } },
+  // Bolsa de boxeo colgada frente al personaje: se mueve un poco cuando le llega el golpe.
+  bag: { back: 1, f(g, J) {
+    const hit = Math.max(J.hand[0], J.hand2[0]) > 45 ? 1 : 0, x = 47 + hit;
+    line(g, [50, 0], [x + 3.5, 7], 1, P.frame);
+    rectO(g, x, 7, 8, 30, "#b3343c"); px(g, x + 1, 8, 2, 28, "#d9555c"); px(g, x + 6, 8, 2, 28, "#7e2129");
+    px(g, x, 13, 8, 1, P.out); px(g, x, 30, 8, 1, P.out);
+  } },
+  gloves: { f(g, J) { for (const h of [J.hand2, J.hand]) { disc(g, h[0], h[1], 2.6, P.out); disc(g, h[0], h[1], 1.8, "#e23d3d"); px(g, h[0] - 1, h[1] - 1, 1, 1, "#ff8a7a"); } } },
   handle: { f(g, J) { handle(g, J.hand); } },
   sled: { f(g, J) {
     const v = sub(J.ank, J.hip), n = Math.hypot(v[0], v[1]) || 1, u = [v[0] / n, v[1] / n], q = [u[1], -u[0]];

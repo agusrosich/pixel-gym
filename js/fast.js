@@ -58,6 +58,14 @@ function fatHours(h) {
   }
   return acc;
 }
+// Fracción de la energía que sale de la grasa a las h horas de ayuno (lineal entre fases, como fatHours).
+export function fatAt(h) {
+  for (let i = PHASES.length - 1; i >= 0; i--) {
+    const a = PHASES[i], b = PHASES[i + 1];
+    if (h >= a.h) return b ? a.fat + ((b.fat - a.fat) * (h - a.h)) / (b.h - a.h) : a.fat;
+  }
+  return PHASES[0].fat;
+}
 // Calorías gastadas y gramos de grasa usados (estimados) tras h horas de ayuno.
 export function burned(h, cfg, profile) {
   const r = kcalPerHour(cfg, profile);
