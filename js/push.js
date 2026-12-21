@@ -2,9 +2,10 @@
 // El celular se suscribe y genera un "código de avisos". Ese código se guarda como secreto
 // en GitHub y el workflow .github/workflows/avisos.yml manda los avisos a la hora elegida.
 import { EX } from "./data.js";
+import { schedule as fastSchedule } from "./fast.js";
 
 const KEY = "pixelgym.push";
-const DEF = { train: 1080, recOn: false, rec: 540, keys: null, code: "", codeFor: "" };
+const DEF = { train: 1080, recOn: false, rec: 540, fastOn: false, keys: null, code: "", codeFor: "" };
 
 export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 export const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -40,15 +41,18 @@ export const prepare = () => (supported() && window.isSecureContext ? vapidKeys(
 // ---------- agenda ----------
 const hm = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 export const timeLabel = hm;
-export function scheduleOf(plan, s, from) {
+// fast: configuración del ayuno; solo entra en el código si se activaron sus avisos (así no cambia el de quien no ayuna).
+export function scheduleOf(plan, s, from, fast) {
   const days = (plan?.days || []).map(d => ({ wd: d.wd, n: d.n, ex: (d.items || []).slice(0, 3).map(it => EX[it.ex]?.n || it.ex), k: (d.items || []).length }));
-  return { train: s.train, rec: s.recOn ? s.rec : null, days, from: from || null };
+  const out = { train: s.train, rec: s.recOn ? s.rec : null, days, from: from || null };
+  if (s.fastOn && fast?.cfg?.ok) out.fast = fastSchedule(fast.cfg);
+  return out;
 }
-export const schedKey = (plan, s, from) => JSON.stringify(scheduleOf(plan, s, from));
+export const schedKey = (plan, s, from, fast) => JSON.stringify(scheduleOf(plan, s, from, fast));
 
 // Pide permiso, suscribe este dispositivo y arma el código para GitHub.
 // Llamar desde un toque del usuario (iOS lo exige para pedir permiso).
-export async function subscribe(plan, from) {
+export async function subscribe(plan, from, fast) {
   if (!supported()) throw new Error("unsupported");
   const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
   if (perm !== "granted") throw new Error(perm === "denied" ? "denied" : "dismissed");
@@ -64,10 +68,10 @@ export async function subscribe(plan, from) {
   const site = new URL("./", location.href).href;
   const cfg = {
     v: 1, site, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-    vapid: { pub: keys.pub, priv: keys.priv }, sub: sub.toJSON(), ...scheduleOf(plan, s, from)
+    vapid: { pub: keys.pub, priv: keys.priv }, sub: sub.toJSON(), ...scheduleOf(plan, s, from, fast)
   };
   s.code = JSON.stringify(cfg);
-  s.codeFor = schedKey(plan, s, from);
+  s.codeFor = schedKey(plan, s, from, fast);
   saveSettings(s);
   return s.code;
 }
@@ -76,6 +80,14 @@ export async function subscribe(plan, from) {
 export async function testNotify() {
   const reg = await navigator.serviceWorker.ready;
   await reg.showNotification("Pixel Gym", { body: "Así se ven tus avisos. Los de verdad los manda GitHub a la hora que elegiste.", icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "pg-prueba", data: { url: "./#perfil" } });
+}
+
+// Aviso local inmediato (por ejemplo, del ayuno mientras la app está abierta en segundo plano).
+export async function localNotify(title, body, tag, url) {
+  if (!supported() || permission() !== "granted") return false;
+  const reg = await navigator.serviceWorker.ready;
+  await reg.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag, renotify: true, data: { url } });
+  return true;
 }
 
 // Desactivar: borra la suscripción de este dispositivo (el secreto de GitHub deja de servir).

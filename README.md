@@ -1,6 +1,6 @@
 # Pixel Gym
 
-App de entrenamiento de fuerza con estética pixel art animada: perfil, rutina con periodización, registro de series (peso, reps, RPE, RIR y descansos), biblioteca de ejercicios, progresión, recuperación y estadísticas.
+App de entrenamiento de fuerza con estética pixel art animada: perfil, rutina con periodización, registro de series (peso, reps, RPE, RIR y descansos), biblioteca de ejercicios, progresión, recuperación, ayuno intermitente y estadísticas.
 
 Se instala en el iPhone desde Safari (sin App Store) y manda **notificaciones push** los días de entrenamiento, usando GitHub Pages para la página y GitHub Actions para los avisos. Todo gratis.
 
@@ -49,6 +49,8 @@ Necesitás iOS 16.4 o posterior para las notificaciones.
 
 1. En la app instalada: creá tu personaje y después andá a **Perfil → Notificaciones**.
 2. Elegí la hora del aviso de entrenamiento y, si querés, el recordatorio diario del check-in de recuperación.
+   Si usás la sección **Ayuno**, tildá también **Avisos de ayuno**: te avisa cuando se abre y se cierra tu ventana de comida
+   y cuando entrás en quema de grasa (12 h de ayuno), según el horario de tu plan.
 3. Tocá **Activar avisos** y aceptá el permiso. Aparece tu **código de avisos**: tocá **Copiar código**.
 4. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
    - Name: `PUSH_CONFIG`
@@ -60,7 +62,7 @@ Si en Actions aparece un cartel pidiendo habilitar los workflows, tocá **I unde
 
 ### Cuándo hay que generar un código nuevo
 
-El código incluye tus días de entrenamiento y horarios. Si cambiás la rutina, los días o las horas, la app te avisa en
+El código incluye tus días de entrenamiento, horarios y plan de ayuno. Si cambiás la rutina, los días, las horas o el plan de ayuno, la app te avisa en
 **Perfil → Notificaciones**: tocá **Generar código nuevo** y reemplazá el secreto `PUSH_CONFIG` (lápiz → pegar → *Update secret*).
 
 También si borrás y volvés a instalar la app: la suscripción anterior deja de servir. En ese caso el workflow falla y
@@ -84,6 +86,7 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
 | `index.html`, `app.css`, `js/` | La app. Guarda los datos en el celular (localStorage). |
 | `manifest.webmanifest`, `icons/` | Nombre, ícono y modo pantalla completa al instalarla. |
 | `sw.js` | Service worker: guarda la app para usarla sin conexión y muestra las notificaciones. |
+| `js/fast.js` | Ayuno intermitente: protocolos, fases, calorías estimadas, estadísticas y horario de avisos. |
 | `js/push.js` | Pide permiso, crea las claves y la suscripción, y arma el código de avisos. |
 | `.github/workflows/avisos.yml` | Corre cada media hora en GitHub Actions. |
 | `.github/scripts/avisos.mjs` | Mira la hora en tu zona horaria y, si toca, manda el aviso con la librería `web-push`. |
@@ -91,6 +94,8 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
 - Las claves de las notificaciones se generan en tu celular: no hay ningún servidor de terceros.
 - GitHub a veces demora las tareas programadas: el aviso puede llegar algunos minutos tarde (el script tiene dos horas de margen
   y nunca manda el mismo aviso dos veces).
+- Los avisos de ayuno que manda GitHub siguen el **horario de tu plan**. Los que salen con la app abierta (quema de grasa,
+  meta cumplida, 30 minutos antes de que cierre la ventana) siguen la hora real en la que tocaste «Dejé de comer» o «Empecé a comer».
 - GitHub pausa las tareas programadas de los repositorios sin actividad durante 60 días. El workflow hace un commit vacío cada
   50 días para evitarlo. Si igual se pausa: **Actions → Avisos → Enable workflow**.
 - El temporizador de descanso suena y vibra con la app abierta; el celular no se bloquea mientras hay una sesión en curso

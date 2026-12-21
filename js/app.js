@@ -3,14 +3,15 @@ import { EX, EXERCISES, MUSCLES, MN, EQUIP, EQ_N, EQ_PRESETS, AREAS, AREA_N, SEV
 import * as L from "./logic.js";
 import * as ST from "./store.js";
 import { S } from "./store.js";
-import { iconURL, animate, mountFigure, drawBody, bodyHit, makeHero } from "./pixel.js";
+import { iconURL, animate, mountFigure, mountFlame, drawBody, bodyHit, makeHero } from "./pixel.js";
+import * as F from "./fast.js";
 import * as PU from "./push.js";
 import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, setupModal, lineChart, colChart, sweepCharts } from "./ui.js";
 
 {
   // ---------- constantes ----------
-  const VIEWS = ["perfil", "planificacion", "entrenamiento", "ejercicios", "progresion", "recuperacion", "estadisticas"];
-  const VN = { perfil: "Perfil", planificacion: "Planificación", entrenamiento: "Entrenamiento", ejercicios: "Ejercicios", progresion: "Progresión", recuperacion: "Recuperación", estadisticas: "Estadísticas" };
+  const VIEWS = ["perfil", "planificacion", "entrenamiento", "ejercicios", "progresion", "recuperacion", "ayuno", "estadisticas"];
+  const VN = { perfil: "Perfil", planificacion: "Planificación", entrenamiento: "Entrenamiento", ejercicios: "Ejercicios", progresion: "Progresión", recuperacion: "Recuperación", ayuno: "Ayuno", estadisticas: "Estadísticas" };
   const STATUS_N = { up: "Subí", keep: "Mantené", down: "Bajá", deload: "Descarga", new: "Primera vez" };
   const STATUS_I = { up: "up", keep: "keep", down: "down", deload: "deload", new: "star" };
   const SORE_N = ["Sin molestia", "Leve", "Media", "Fuerte"];
@@ -25,7 +26,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   const ui = {
     view: "entrenamiento", pdraft: null, recDate: null, rdraft: null, rdirty: false, qc: null,
     exQ: "", exM: "", exOwn: false, range: "12s", statEx: null, calM: null, calSel: null,
-    openItem: null, histN: 15, histOpen: null, editId: null, sound: true, pick: null, fin: null
+    openItem: null, histN: 15, histOpen: null, editId: null, sound: true, pick: null, fin: null, fdraft: null, fastN: 8
   };
   let after = [];
 
@@ -173,11 +174,15 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     else {
       const st = stats(d), p = d.profile, s = currentSession(d);
       const dp = dayPlan(d, st.t);
-      if (!p) { say = "¡Hola! Creá tu personaje"; anim = "flex"; }
+      if (!p && ui.view !== "ayuno") { say = "¡Hola! Creá tu personaje"; anim = "flex"; }
       else if (s && s.status === "active") {
         const ex = s.ex.find(x => x.sets.some(z => !z.done)) || s.ex[s.ex.length - 1];
         const e = ex && EX[ex.ex];
         if (e) { anim = e.a; tool = e.tool; say = "¡Vamos con " + e.n.toLowerCase() + "!"; } else say = "¡A entrenar!";
+      } else if (ui.view === "ayuno" && d.fast?.cur) {
+        const fs = F.status(d.fast);
+        if (fs.mode === "fast") { anim = fs.done || fs.pi >= 2 ? "flex" : "idle"; say = fs.done ? "¡Meta cumplida: a comer!" : fs.pi >= 2 ? "¡Quemando grasa!" : `Ayunando · ${F.PHASES[fs.pi].n.toLowerCase()}`; }
+        else { anim = "idle"; say = fs.over ? "Se cerró la ventana de comida" : "Ventana de comida abierta"; }
       } else if (ui.view === "perfil") { anim = "flex"; say = `${p.name}, nivel ${st.lvl.n}`; }
       else if (dp.pending.length) { const e = EX[dp.pending[0].items[0]?.ex]; if (e) { anim = e.a; tool = e.tool; } say = "Hoy toca " + dp.pending[0].n; }
       else if (dp.doneHere.length) { anim = "flex"; say = "¡Misión cumplida!"; }
@@ -297,13 +302,14 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     else {
       after.push(() => PU.prepare());
       const days = (plan?.days || []).slice().sort((x, y) => x.wd - y.wd).map(x => WEEKDAYS[x.wd].toLowerCase());
-      const stale = s.code && s.codeFor !== PU.schedKey(plan, s, planFrom(plan));
+      const stale = s.code && s.codeFor !== PU.schedKey(plan, s, planFrom(plan), d.fast);
       b = `<p>Te avisamos los días que entrenás${days.length ? ` (${esc(listY(days))})` : ""} y, si querés, te recordamos el check-in de recuperación.</p>
         <div class="g2"><label class="fld"><span>Hora del aviso de entrenamiento</span><select id="ps-train">${timeOpts(s.train)}</select></label>
-        <div class="fld"><span id="ps-rec-l">Check-in de recuperación</span><div class="row wrap">${checkChip("ps-rec", "on", "Todos los días", s.recOn, "Recordar el check-in todos los días")}<select id="ps-rect" aria-labelledby="ps-rec-l"${s.recOn ? "" : " disabled"}>${timeOpts(s.rec)}</select></div></div></div>`;
+        <div class="fld"><span id="ps-rec-l">Check-in de recuperación</span><div class="row wrap">${checkChip("ps-rec", "on", "Todos los días", s.recOn, "Recordar el check-in todos los días")}<select id="ps-rect" aria-labelledby="ps-rec-l"${s.recOn ? "" : " disabled"}>${timeOpts(s.rec)}</select></div></div></div>
+        <div class="fld"><span>Ayuno intermitente</span>${d.fast?.cfg?.ok ? `<div class="row wrap">${checkChip("ps-fast", "on", "Avisos de ayuno", s.fastOn, "Avisar cuándo abrir y cerrar la ventana de comida y al entrar en quema de grasa")}</div><small class="hint">Te avisamos cuando se abre y se cierra tu ventana de comida (${esc(fastWin(d.fast.cfg))}) y al entrar en quema de grasa. Siguen el horario de tu plan.</small>` : `<small class="hint">Configurá tu plan en la sección <a href="#ayuno">Ayuno</a> para recibir avisos de ayuno.</small>`}</div>`;
       if (!s.code) b += `<div class="row wrap"><button class="btn primary" data-act="push-on">Activar avisos</button></div><p class="hint">Te vamos a pedir permiso y después te damos un código para pegar en GitHub, que es quien manda los avisos.</p>`;
       else {
-        if (stale) b += `<p class="ferr" role="status">Cambiaste la rutina o los horarios: generá un código nuevo y reemplazá el secreto PUSH_CONFIG en GitHub.</p><div class="row wrap"><button class="btn primary" data-act="push-on">Generar código nuevo</button></div>`;
+        if (stale) b += `<p class="ferr" role="status">Cambiaste la rutina, los horarios o el ayuno: generá un código nuevo y reemplazá el secreto PUSH_CONFIG en GitHub.</p><div class="row wrap"><button class="btn primary" data-act="push-on">Generar código nuevo</button></div>`;
         b += `<label class="fld"><span>Tu código de avisos</span><textarea id="ps-code" rows="3" readonly>${esc(s.code)}</textarea></label>
           <div class="row wrap"><button class="btn${stale ? "" : " primary"}" data-act="push-copy">Copiar código</button><button class="btn" data-act="push-test">Probar en este celular</button><button class="btn ghost" data-act="push-off">Desactivar</button></div>
           <ol class="steps"><li>Copiá el código. No lo compartas: con él se te pueden mandar avisos.</li><li>En GitHub abrí tu repositorio <b>pixel-gym</b> → <b>Settings</b> → <b>Secrets and variables</b> → <b>Actions</b> → <b>New repository secret</b>.</li><li>Nombre: <b>PUSH_CONFIG</b>. Valor: pegá el código y guardá. Si ya existía, tocá el lápiz y reemplazalo.</li><li>Para probar: pestaña <b>Actions</b> → <b>Avisos</b> → <b>Run workflow</b>, tildá «Mandar un aviso de prueba» y confirmá.</li></ol>
@@ -312,6 +318,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     }
     return `<section class="panel" id="avisos"><h2>Notificaciones</h2>${b}</section>`;
   }
+  const fastWin = c => { const x = F.schedule(c); return `de ${PU.timeLabel(x.open)} a ${PU.timeLabel(x.close)}`; };
   function installHelp() {
     openModal({ title: "Instalar Pixel Gym en el iPhone", body: `<ol class="steps"><li>Abrí esta página en <b>Safari</b>.</li><li>Tocá <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li><li>Elegí <b>Agregar a pantalla de inicio</b> (si no lo ves, tocá <b>Ver más</b>) y después <b>Agregar</b>.</li><li>Abrí Pixel Gym desde el ícono nuevo: ahí se guardan tus datos y funcionan los avisos.</li></ol><p class="hint">La app instalada guarda sus datos aparte de Safari: si ya cargaste algo acá, hacé una copia de seguridad desde Perfil e importala en la app.</p>`, actions: [{ t: "Entendido", act: "modal-close", primary: true }] });
   }
@@ -582,6 +589,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (timer.on) paintTimer();
     const c = $("#sess-clock");
     if (c) c.textContent = clockTxt(+c.dataset.start);
+    try { fastTick(); } catch (e) { console.error(e); }
   }, 250);
 
   // ---------- EJERCICIOS ----------
@@ -777,6 +785,228 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     return `<span class="lab">Preparación estimada</span>${hpBlock(v)}<p>${esc(info.d)}</p>`;
   }
   function touchRec() { ui.rdirty = true; const o = $("#rs-out"); if (o) o.innerHTML = readyOut(ui.rdraft); }
+
+  // ---------- AYUNO ----------
+  const HOUR = 3600e3;
+  const NF0 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
+  const fastOf = d => d.fast || F.emptyFast(d.profile);
+  const hhmm = t => { const x = new Date(t); return `${L.pad2(x.getHours())}:${L.pad2(x.getMinutes())}`; };
+  const durTxt = h => { const m = Math.max(0, Math.round(h * 60)); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${L.pad2(m % 60)} min` : ""}` : `${m} min`; };
+  const clockH = h => { const s = Math.max(0, Math.floor(h * 3600)); return `${Math.floor(s / 3600)}:${L.pad2(Math.floor(s / 60) % 60)}:${L.pad2(s % 60)}`; };
+  const whenTxt = t => { const day = L.dstr(new Date(t)), td = L.today(); return (day === td ? "hoy" : day === L.addDays(td, -1) ? "ayer" : day === L.addDays(td, 1) ? "mañana" : L.fdate(day)) + " a las " + hhmm(t); };
+  const minLabel = m => `${L.pad2(Math.floor(m / 60) % 24)}:${L.pad2(m % 60)}`;
+  const fastKey = st => (st.mode === "fast" ? `fast|${st.pi}|${st.done}` : st.mode === "eat" ? `eat|${st.over}` : "idle");
+  const localDT = t => { const x = new Date(t); return `${L.dstr(x)}T${L.pad2(x.getHours())}:${L.pad2(x.getMinutes())}`; };
+
+  VIEW.ayuno = d => {
+    const f = fastOf(d), st = F.status(f);
+    let h = `<h1 class="vt">Ayuno intermitente</h1><p class="lead">Registrá cuándo dejás de comer y cuándo volvés a comer: seguimos en vivo las fases del ayuno, las calorías que vas gastando y te avisamos en cada momento clave.</p>`;
+    if (!f.cfg.ok) return h + fastIntro();
+    after.push(() => {
+      const c = $("#fa-flame");
+      if (c) mountFlame(c, () => { const s = F.status(ST.data().fast); return s.mode === "fast" ? s.pi + Math.min(1, (s.h - F.PHASES[s.pi].h) / 6) * 0.6 : s.mode === "eat" ? 0.3 : 0; });
+    });
+    return h + fastTimer(d, f, st) + `<div class="g2 top">${fastPhases(st)}${fastPlan(d, f)}</div>` + fastHistory(f);
+  };
+  function fastIntro() {
+    return `<section class="panel"><h2>Antes de empezar</h2>
+      <p>El ayuno intermitente no es para todo el mundo. No lo hagas, o hablalo antes con un profesional de la salud, si:</p>
+      <ul class="safe">
+        <li>Estás embarazada o dando de mamar.</li>
+        <li>Tenés o tuviste un trastorno de la conducta alimentaria.</li>
+        <li>Tenés diabetes, o tomás medicación que baja el azúcar o que hay que tomar con comida.</li>
+        <li>Tenés menos de 18 años o estás por debajo de tu peso saludable.</li>
+        <li>Tenés una enfermedad del corazón, del riñón o del hígado, o cálculos en la vesícula.</li>
+      </ul>
+      <p>Cortá el ayuno y comé algo si sentís mareos, palpitaciones, mucha debilidad o confusión. Durante el ayuno tomá agua; café o té sin azúcar también están permitidos.</p>
+      <label class="chk"><input type="checkbox" id="fa-ack"><span>Leí esto: ninguna de estas situaciones me aplica, o ya lo hablé con un profesional.</span></label>
+      <p class="ferr" id="fa-err" role="alert"></p>
+      <div class="row wrap"><button class="btn primary big" data-act="fa-ok">Empezar con el ayuno</button></div></section>`;
+  }
+  function fastTimer(d, f, st) {
+    const cfg = f.cfg, sch = F.schedule(cfg);
+    let state, clock, sub, fill = 0, body = "", btns = "", marks = "";
+    if (st.mode === "fast") {
+      const ph = F.PHASES[st.pi];
+      state = `Ayunando · ${ph.n}`; clock = clockH(st.h); fill = st.pct;
+      sub = fastSub(st);
+      for (const p of F.PHASES) if (p.h > 0 && p.h < st.goal) marks += `<i style="left:${((p.h / st.goal) * 100).toFixed(2)}%" title="${esc(p.n)}"><span>${p.h} h</span></i>`;
+      const b = F.burned(st.h, cfg, d.profile);
+      body = `<div class="fa-tiles">
+        <div class="kpi"><b id="fa-kcal">${NF0.format(b.kcal)}</b><span>kcal gastadas</span></div>
+        <div class="kpi"><b id="fa-fat">${NF0.format(b.fatG)} g</b><span>de grasa usada</span></div>
+        <div class="kpi"><b id="fa-phase">${esc(ph.n)}</b><span>Fase actual</span></div>
+        <div class="kpi fa-water"><b>${ic("gota", "ico", "", 2)} <span id="fa-wv">${f.cur.water || 0}</span></b><span>Vasos de agua</span><div class="row"><button class="btn sm" data-act="fa-water" data-d="-1" aria-label="Un vaso menos">−</button><button class="btn sm" data-act="fa-water" data-d="1" aria-label="Un vaso más">+</button></div></div></div>
+        <p class="hint">Estimación: ${F.bodyComplete(cfg) ? `tu metabolismo basal × actividad (${NF0.format(F.kcalPerHour(cfg, d.profile))} kcal por hora)` : "completá sexo, edad, altura y peso en «Tu plan» para afinar el cálculo"}. La grasa es la parte de esa energía que, en promedio, sale de tus reservas.</p>`;
+      btns = `<button class="btn ${st.done ? "primary" : ""} big" data-act="fa-eat">Empecé a comer</button><button class="btn" data-act="fa-edit">Cambiar hora de inicio</button><button class="btn ghost" data-act="fa-cancel">Descartar ayuno</button>`;
+      const dp = d.plan ? dayPlan(d, L.today()) : null;
+      if (dp?.pending.length) body += `<p class="tipline">${ic("entrenamiento")} Hoy entrenás. Si lo hacés en ayunas, tomá agua, bajá un poco la intensidad si te sentís flojo/a y comé proteína después de la sesión.</p>`;
+    } else if (st.mode === "eat") {
+      state = "Ventana de comida"; clock = clockH(st.over ? st.h - st.win : st.left); fill = st.pct;
+      sub = fastSub(st);
+      const last = (f.log || []).slice().sort((a, b) => b.end - a.end)[0];
+      if (last && Math.abs(last.end - st.start) < 60e3) body = `<p class="muted">Último ayuno: <b>${esc(durTxt(F.fastHours(last)))}</b> · ≈ ${NF0.format(F.burned(F.fastHours(last), cfg, d.profile).kcal)} kcal gastadas.</p>`;
+      btns = st.over
+        ? `<button class="btn primary big" data-act="fa-start" data-t="${Math.round(st.closeAt)}">Dejé de comer a las ${hhmm(st.closeAt)}</button><button class="btn" data-act="fa-start">Dejé de comer recién</button><button class="btn" data-act="fa-past">Otra hora…</button>`
+        : `<button class="btn primary big" data-act="fa-start">Dejé de comer · empezar ayuno</button><button class="btn" data-act="fa-past">Dejé de comer antes…</button><button class="btn ghost" data-act="fa-edit">Cambiar hora de inicio</button>`;
+    } else {
+      state = "Sin ayuno en curso"; clock = "0:00:00";
+      sub = `Tu plan ${esc(cfg.proto)}: comés de ${minLabel(sch.open)} a ${minLabel(sch.close)} y ayunás el resto del día.`;
+      btns = `<button class="btn primary big" data-act="fa-start">Empezar ayuno ahora</button><button class="btn" data-act="fa-past">Ya venía ayunando…</button><button class="btn" data-act="fa-eat-now">Estoy en mi ventana de comida</button>`;
+    }
+    return `<section class="panel fa-main ${st.mode}" id="fa-main" data-k="${fastKey(st)}">
+      <div class="fa-top"><canvas id="fa-flame" class="flame" aria-hidden="true"></canvas>
+        <div class="fa-head"><p class="fa-state">${esc(state)}</p><p class="fa-clock" id="fa-clock" role="timer" aria-live="off">${clock}</p><p class="fa-sub" id="fa-sub">${sub}</p></div></div>
+      ${st.mode === "idle" ? "" : `<div class="fa-bar" aria-hidden="true"><span id="fa-fill" style="width:${(fill * 100).toFixed(2)}%"></span>${marks}</div>`}
+      ${body}<div class="row wrap">${btns}</div></section>`;
+  }
+  function fastSub(st) {
+    if (st.mode === "fast") return st.done ? `<b class="okt">${ic("check")} ¡Meta de ${st.goal} h cumplida!</b> Ya podés comer.` : `Meta ${st.goal} h · faltan <b>${esc(durTxt(st.left))}</b> · podés comer ${esc(whenTxt(st.goalAt))}`;
+    if (st.mode === "eat") return st.over ? `<b class="warnt">Tu ventana se cerró ${esc(whenTxt(st.closeAt))}.</b> ¿Ya dejaste de comer?` : `Quedan para comer · cerrá la ventana ${esc(whenTxt(st.closeAt))}`;
+    return "";
+  }
+  function fastPhases(st) {
+    const cur = st.mode === "fast" ? st.pi : -1;
+    return `<section class="panel"><h2>Fases del ayuno</h2><ol class="phases">${F.PHASES.map((p, i) => {
+      const cls = i < cur ? "past" : i === cur ? "cur" : "";
+      return `<li class="${cls}"${i === cur ? ` aria-current="step"` : ""}><span class="pht">${p.h} h</span><div><b>${i === cur ? ic("fuego") + " " : i < cur ? ic("check") + " " : ""}${esc(p.n)}</b><p>${esc(p.d)}</p></div></li>`;
+    }).join("")}</ol><p class="hint">Las horas son aproximadas: cambian según la persona, lo que comiste antes y la costumbre de ayunar.</p></section>`;
+  }
+  function fastPlan(d, f) {
+    if (!ui.fdraft) ui.fdraft = clone(f.cfg);
+    const c = ui.fdraft, sch = F.schedule(c), warn = F.warnings(c, d.profile);
+    let opens = "";
+    for (let m = 0; m < 1440; m += 30) opens += `<option value="${m}"${m === c.open ? " selected" : ""}>${minLabel(m)}</option>`;
+    const s = PU.settings();
+    return `<form class="panel" id="fa-plan" novalidate><h2>Tu plan</h2>
+      <fieldset class="fs"><legend>Protocolo</legend><div class="cards3">${F.PROTOCOLS.map(p => radioCard("fa-proto", p.id, p.n, p.d, c.proto === p.id)).join("")}</div></fieldset>
+      <label class="fld sm"><span>Primera comida del día</span><select id="fa-open">${opens}</select></label>
+      <p class="readyout" id="fa-sched">${fastSchedTxt(sch)}</p>
+      <fieldset class="fs"><legend>Para calcular calorías</legend>
+        <div class="fld"><span id="fa-sex-l">Sexo biológico</span><div class="seg" role="radiogroup" aria-labelledby="fa-sex-l">${radioChip("fa-sex", "f", "Mujer", c.sex === "f")}${radioChip("fa-sex", "m", "Hombre", c.sex === "m")}</div></div>
+        <div class="g2"><label class="fld"><span>Edad</span><input id="fa-age" inputmode="numeric" autocomplete="off" value="${c.age ?? ""}"></label>
+          <label class="fld"><span>Altura en cm</span><input id="fa-height" inputmode="numeric" autocomplete="off" value="${c.height ?? ""}"></label>
+          <label class="fld"><span>Peso en kg</span><input id="fa-weight" inputmode="decimal" autocomplete="off" value="${c.weight ?? ""}"></label>
+          <label class="fld"><span>Actividad</span><select id="fa-act">${F.ACTIVITY.map(a => `<option value="${a.v}"${a.v === c.act ? " selected" : ""}>${esc(a.n)} · ${esc(a.d)}</option>`).join("")}</select></label></div>
+      </fieldset>
+      ${warn.length ? `<ul class="advice">${warn.map(w => `<li>${ic("down")}<span>${esc(w)}</span></li>`).join("")}</ul>` : ""}
+      <p class="ferr" id="fa-perr" role="alert"></p>
+      <div class="row wrap"><button class="btn primary" data-act="fa-save">Guardar plan</button></div>
+      <p class="hint">Con la app abierta te avisamos al entrar en quema de grasa, al cumplir la meta y antes de que se cierre la ventana de comida. ${s.fastOn && s.code ? "Los avisos con la app cerrada están activados." : d.profile ? `Para recibirlos también con la app cerrada, activá «Avisos de ayuno» en <a href="#perfil">Perfil → Notificaciones</a>.` : "Para recibirlos con la app cerrada, creá tu perfil y activá los avisos en Perfil → Notificaciones."}</p>
+    </form>`;
+  }
+  const fastSchedTxt = sch => `Comés de <b>${minLabel(sch.open)}</b> a <b>${minLabel(sch.close)}</b> (${sch.win} h) y ayunás ${sch.h} h${sch.burn != null ? `. Entrás en quema de grasa cerca de las <b>${minLabel(sch.burn)}</b>` : ""}.`;
+  function readFastForm() {
+    const v = id => $("#" + id)?.value, n = id => L.parseNum(v(id));
+    const proto = $(`input[name="fa-proto"]:checked`)?.value || ui.fdraft.proto, P = F.PROTOCOLS.find(x => x.id === proto) || F.PROTOCOLS[2];
+    return { ...ui.fdraft, proto: P.id, hours: P.h, open: +(v("fa-open") ?? ui.fdraft.open), sex: $(`input[name="fa-sex"]:checked`)?.value || "", age: n("fa-age"), height: n("fa-height"), weight: n("fa-weight"), act: +(v("fa-act") || 1.375) };
+  }
+  function fastHistory(f) {
+    const t = L.today(), s = F.stats(f, t), log = (f.log || []).slice().sort((a, b) => b.end - a.end);
+    const from = L.addDays(t, -13), byDay = {};
+    for (const x of log) { const k = F.endDate(x); if (k >= from) byDay[k] = Math.max(byDay[k] || 0, F.fastHours(x)); }
+    const bars = Array.from({ length: 14 }, (_, i) => { const dt = L.addDays(from, i), v = byDay[dt] || 0; return { xl: L.fshort(dt), v: Math.round(v * 10) / 10, tip: [cap(L.fdate(dt)), v ? `Ayuno de ${durTxt(v)}` : "Sin ayuno terminado"] }; });
+    const ws = (f.weights || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)), w0 = ws[0]?.date;
+    const pts = ws.map(w => ({ x: L.diffDays(w.date, w0), y: w.kg, xl: L.fshort(w.date), tip: [cap(L.fdate(w.date)), L.fkg(w.kg)] }));
+    after.push(() => {
+      colChart($("#ch-fast"), bars, { aria: "Horas de ayuno de los últimos 14 días", fmt: v => L.fnum(v) + " h", fmtAxis: v => L.fnum(v), empty: "Cuando termines tu primer ayuno lo vas a ver acá." });
+      lineChart($("#ch-weight"), pts, { aria: "Peso registrado", fmt: v => L.fnum(v) + " kg", fmtAxis: v => L.fnum(v), empty: "Registrá tu peso una vez por semana, siempre a la misma hora, para ver la tendencia." });
+    });
+    return `<div class="kpis"><div class="kpi"><b>${s.streak}</b><span>Días de racha</span></div><div class="kpi"><b>${s.done}/${s.n}</b><span>Ayunos con meta cumplida</span></div><div class="kpi"><b>${s.avg7 == null ? "—" : esc(durTxt(s.avg7))}</b><span>Promedio 7 días</span></div><div class="kpi"><b>${s.longest ? esc(durTxt(s.longest)) : "—"}</b><span>Ayuno más largo</span></div></div>
+      <div class="g2"><section class="panel"><h2>Historial · 14 días</h2><div class="chart" id="ch-fast"></div>
+        ${log.length ? `<ul class="prs fa-log">${log.slice(0, ui.fastN).map(x => { const hh = F.fastHours(x), ok = hh >= (x.goal || 16) - 0.25; return `<li><span><b>${esc(durTxt(hh))}</b> ${ok ? ic("check", "ico", "Meta cumplida") : `<small>(meta ${x.goal || 16} h)</small>`}<br><small>${esc(cap(whenTxt(x.start)))} → ${esc(whenTxt(x.end))}${x.water ? ` · ${plural(x.water, "vaso", "vasos")} de agua` : ""}</small></span><button class="btn sm ghost" data-act="fa-del" data-id="${esc(x.id)}" aria-label="Borrar este ayuno">Borrar</button></li>`; }).join("")}</ul>${log.length > ui.fastN ? `<button class="btn sm" data-act="fa-more">Ver más</button>` : ""}` : ""}</section>
+      <section class="panel"><h2>Peso</h2><div class="chart" id="ch-weight"></div>
+        <div class="row end wrap"><label class="fld sm"><span>Peso de hoy en kg</span><input id="fa-wkg" inputmode="decimal" autocomplete="off" value=""></label><button class="btn" data-act="fa-w-add">Registrar peso</button></div>
+        <p class="hint">El peso cambia de un día a otro por el agua y la comida: mirá la tendencia de varias semanas.</p></section></div>`;
+  }
+  // Actualización en vivo (cada 250 ms) y avisos del ayuno
+  const FNK = "pixelgym.fastnote";
+  function fastTick() {
+    if (!S.ready) return;
+    const d = ST.data(), f = d.fast;
+    if (!f?.cfg?.ok) return;
+    const st = F.status(f);
+    if (!S.demoOn) fastAlerts(st);
+    const m = $("#fa-main");
+    if (!m || ui.view !== "ayuno") return;
+    if (m.dataset.k !== fastKey(st)) { schedule(); return; }
+    const set = (id, v) => { const el = $("#" + id); if (el && el.textContent !== v) el.textContent = v; };
+    if (st.mode === "fast") {
+      set("fa-clock", clockH(st.h));
+      const b = F.burned(st.h, f.cfg, d.profile);
+      set("fa-kcal", NF0.format(b.kcal)); set("fa-fat", NF0.format(b.fatG) + " g");
+    } else if (st.mode === "eat") set("fa-clock", clockH(st.over ? st.h - st.win : st.left));
+    const fl = $("#fa-fill"); if (fl) fl.style.width = (st.pct * 100).toFixed(2) + "%";
+    const sub = $("#fa-sub"), html = fastSub(st);
+    if (sub && sub.dataset.h !== html) { sub.dataset.h = html; sub.innerHTML = html; }
+  }
+  function fastAlerts(st) {
+    if (st.mode === "idle") return;
+    let n;
+    try { n = JSON.parse(localStorage.getItem(FNK)) || {}; } catch { n = {}; }
+    const key = st.mode + ":" + st.start, ev = [];
+    if (st.mode === "fast") {
+      if (st.goal > F.BURN_H) ev.push(["quema", st.h >= F.BURN_H, "¡Entraste en quema de grasa!", `Llevás ${F.BURN_H} h de ayuno: tu cuerpo usa cada vez más grasa como energía. Seguí tomando agua.`, "pg-quema"]);
+      ev.push(["meta", st.done, "¡Meta cumplida: ya podés comer!", `Completaste ${st.goal} h de ayuno. Cuando empieces a comer, tocá «Empecé a comer» en Pixel Gym.`, "pg-ayuno"]);
+    } else {
+      if (st.win > 1) ev.push(["cierre30", st.left <= 0.5, "Quedan 30 minutos de ventana", "Aprovechá para tu última comida antes de empezar el ayuno.", "pg-ayuno"]);
+      ev.push(["cierre", st.over, "Se cerró tu ventana de comida", "Es hora de dejar de comer. Tocá «Dejé de comer» para arrancar el ayuno.", "pg-ayuno"]);
+    }
+    const fresh = n.key !== key;
+    if (fresh) n = { key, sent: {} };
+    let dirty = fresh;
+    for (const [id, hit, title, body, tag] of ev) {
+      if (!hit || n.sent[id]) continue;
+      n.sent[id] = 1; dirty = true;
+      if (fresh) continue; // ya había pasado cuando abrimos este ayuno: no avisamos tarde
+      toast(title, "gold"); beep();
+      try { navigator.vibrate?.([160, 80, 160]); } catch { /* nada */ }
+      $("#sr").textContent = title + ". " + body;
+      if (document.visibilityState === "hidden") PU.localNotify(title, body, tag, "./#ayuno").catch(() => {});
+      if (id === "meta") cheer();
+    }
+    if (dirty) try { localStorage.setItem(FNK, JSON.stringify(n)); } catch { /* nada */ }
+  }
+  function fastSave(mut) {
+    const d = ST.data(), f = clone(fastOf(d));
+    f.log = f.log || []; f.weights = f.weights || [];
+    mut(f);
+    if (f.log.length > 400) f.log = f.log.sort((a, b) => a.end - b.end).slice(-400);
+    ST.saveFast(f);
+    return f;
+  }
+  function askNotify() {
+    try { if (PU.supported() && PU.permission() === "default" && (!PU.isIOS() || PU.standalone())) Notification.requestPermission().catch?.(() => {}); } catch { /* nada */ }
+  }
+  function startFast(t) {
+    ensureAudio(); askNotify();
+    const f = fastSave(f => { f.cur = { k: "fast", start: t, goal: f.cfg.hours, water: 0 }; });
+    toast(`Empezó tu ayuno de ${f.cfg.hours} h: podés comer ${whenTxt(t + f.cfg.hours * HOUR)}.`);
+  }
+  function eatNow(t) {
+    ensureAudio();
+    let msg = "";
+    const f = fastSave(f => {
+      const c = f.cur;
+      if (c?.k === "fast") {
+        const hh = (t - c.start) / HOUR;
+        if (hh >= 1) { f.log.push({ id: "f" + L.uid(), start: c.start, end: t, goal: c.goal || f.cfg.hours, water: c.water || 0 }); msg = `Ayuno de ${durTxt(hh)} registrado: ≈ ${NF0.format(F.burned(hh, f.cfg, ST.data().profile).kcal)} kcal gastadas. `; }
+        if (hh >= (c.goal || f.cfg.hours)) cheer();
+      }
+      f.cur = { k: "eat", start: t, win: F.windowH(f.cfg) };
+    });
+    toast(`${msg}Tu ventana de comida cierra ${whenTxt(t + F.windowH(f.cfg) * HOUR)}.`);
+  }
+  function timeModal(title, text, act, value) {
+    openModal({ title, body: `<p>${esc(text)}</p><label class="fld"><span>Día y hora</span><input type="datetime-local" id="fa-dt" value="${localDT(value)}" max="${localDT(Date.now())}"></label><p class="ferr" id="fa-dterr" role="alert"></p>`, actions: [{ t: "Guardar", act, primary: true }, { t: "Cancelar", act: "modal-close" }] });
+  }
+  function readDT() {
+    const v = $("#fa-dt")?.value, err = $("#fa-dterr"), t = v ? new Date(v).getTime() : NaN;
+    if (!Number.isFinite(t)) { err.textContent = "Elegí el día y la hora."; return null; }
+    if (t > Date.now() + 60e3) { err.textContent = "No puede ser una hora futura."; return null; }
+    if (t < Date.now() - F.MAX_H * HOUR) { err.textContent = `Como máximo ${F.MAX_H} horas atrás.`; return null; }
+    return t;
+  }
   function cycleSore(m) { const r = ui.rdraft; r.sore = { ...r.sore }; const v = ((r.sore[m] || 0) + 1) % 4; if (v) r.sore[m] = v; else delete r.sore[m]; ui.rdirty = true; render(); }
 
   // ---------- ESTADÍSTICAS ----------
@@ -840,8 +1070,8 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     const txt = S.demoOn ? "Estás viendo la demo: los cambios no se guardan. Salí de la demo para usar tus datos." : S.mode === "db" ? "Tus datos se guardan en tu cuenta de Claude, en un espacio privado: solo vos podés verlos." : S.mode === "local" ? "Tus datos se guardan solo en este dispositivo, dentro de la app: no se suben a ningún lado. Si borrás la app de la pantalla de inicio o los datos del navegador, se pierden: hacé una copia de seguridad desde Perfil de vez en cuando." : "Estamos conectando con tu cuenta.";
     openModal({ title: "Dónde se guardan tus datos", body: `<p>${esc(txt)}</p>`, actions: [{ t: "Entendido", act: "modal-close", primary: true }] });
   };
-  ACT["demo-on"] = () => { ST.enterDemo(); ui.pdraft = null; ui.rdraft = null; ui.editId = null; toast("Demo activada: explorá con datos de ejemplo."); go("entrenamiento"); };
-  ACT["demo-off"] = () => { ST.exitDemo(); ui.pdraft = null; ui.rdraft = null; ui.editId = null; stopRest(); go(ST.data().profile ? ui.view : "perfil"); };
+  ACT["demo-on"] = () => { ST.enterDemo(); ui.pdraft = null; ui.rdraft = null; ui.fdraft = null; ui.editId = null; toast("Demo activada: explorá con datos de ejemplo."); go("entrenamiento"); };
+  ACT["demo-off"] = () => { ST.exitDemo(); ui.pdraft = null; ui.rdraft = null; ui.fdraft = null; ui.editId = null; stopRest(); go(ST.data().profile ? ui.view : "perfil"); };
   ACT["import"] = () => ST.importLocal();
   ACT["import-no"] = () => ST.dismissImport();
 
@@ -879,7 +1109,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     } catch { toast("No se pudo descargar: probá con copiar."); }
   };
   ACT["data-wipe"] = () => openModal({ title: "¿Borrar todos tus datos?", body: `<p>Se borran tu perfil, la rutina, el historial de entrenamientos y los check-ins${S.mode === "db" ? " de tu cuenta" : " de este dispositivo"}. No se puede deshacer.</p>`, actions: [{ t: "Borrar todo", act: "data-wipe-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });
-  ACT["data-wipe-yes"] = () => { closeModal(); stopRest(); ST.wipe(); ui.pdraft = null; ui.rdraft = null; ui.editId = null; toast("Datos borrados."); go("perfil"); };
+  ACT["data-wipe-yes"] = () => { closeModal(); stopRest(); ST.wipe(); ui.pdraft = null; ui.rdraft = null; ui.fdraft = null; ui.editId = null; toast("Datos borrados."); go("perfil"); };
 
   ACT["data-import"] = () => openModal({ title: "Importar copia de seguridad", body: `<p>Pegá el texto de una copia (por ejemplo, la que copiaste en la versión de Claude con «Copiar copia de seguridad») o elegí el archivo JSON. Se mezcla con lo que ya tenés: si algo está en los dos lados, queda lo más nuevo.</p><label class="fld"><span>Texto de la copia</span><textarea id="imp-text" rows="5" autocomplete="off"></textarea></label><label class="fld"><span>O elegí el archivo</span><input type="file" id="imp-file" accept="application/json,.json,text/plain"></label><p class="ferr" id="imp-err" role="alert"></p>`, actions: [{ t: "Importar", act: "data-import-yes", primary: true }, { t: "Cancelar", act: "modal-close" }] });
   ACT["data-import-yes"] = async () => {
@@ -889,7 +1119,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (!txt) { err.textContent = "Pegá el texto de la copia o elegí el archivo."; return; }
     let r;
     try { r = ST.importBackup(txt); } catch { err.textContent = "No reconocemos ese texto como una copia de Pixel Gym: revisá que esté completo."; return; }
-    closeModal(); stopRest(); ui.pdraft = null; ui.rdraft = null; ui.editId = null;
+    closeModal(); stopRest(); ui.pdraft = null; ui.rdraft = null; ui.fdraft = null; ui.editId = null;
     toast(`Copia importada: ${plural(r.ses, "sesión", "sesiones")} y ${plural(r.rec, "check-in", "check-ins")}.`);
     go(ST.data().profile ? "entrenamiento" : "perfil");
   };
@@ -900,7 +1130,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   ACT["push-on"] = b => {
     const d = ST.data();
     b.disabled = true;
-    PU.subscribe(d.plan, planFrom(d.plan)).then(() => {
+    PU.subscribe(d.plan, planFrom(d.plan), d.fast).then(() => {
       toast("Código listo: copialo y pegalo en GitHub como PUSH_CONFIG.");
       render();
       requestAnimationFrame(() => $("#ps-code")?.scrollIntoView({ block: "center" }));
@@ -1166,6 +1396,49 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   ACT["rs-reset"] = () => { ui.rdirty = false; ui.rdraft = null; render(); };
   ACT["rs-del"] = () => openModal({ title: "¿Borrar el check-in?", body: `<p>Se borra el check-in del ${esc(L.fdate(ui.recDate))}.</p>`, actions: [{ t: "Borrar", act: "rs-del-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });
   ACT["rs-del-yes"] = () => { closeModal(); ST.deleteRec(ui.recDate); ui.rdirty = false; ui.rdraft = null; toast("Check-in borrado."); };
+  // Ayuno
+  ACT["fa-ok"] = () => {
+    if (!$("#fa-ack")?.checked) { $("#fa-err").textContent = "Marcá la casilla para confirmar que lo leíste."; return; }
+    ui.fdraft = null;
+    fastSave(f => { f.cfg.ok = true; });
+    toast("¡Listo! Elegí tu protocolo y la hora de tu primera comida en «Tu plan».");
+  };
+  ACT["fa-start"] = b => startFast(b.dataset.t ? +b.dataset.t : Date.now());
+  ACT["fa-eat-now"] = () => eatNow(Date.now());
+  ACT["fa-eat"] = () => {
+    const st = F.status(ST.data().fast);
+    if (st.mode === "fast" && !st.done) openModal({ title: "¿Terminar el ayuno?", body: `<p>Llevás ${esc(durTxt(st.h))} y tu meta es de ${st.goal} h (faltan ${esc(durTxt(st.left))}). Si tenés hambre de verdad o te sentís mal, comer está perfecto: lo importante es la constancia.</p>`, actions: [{ t: "Sí, empecé a comer", act: "fa-eat-yes", primary: true }, { t: "Sigo ayunando", act: "modal-close" }] });
+    else eatNow(Date.now());
+  };
+  ACT["fa-eat-yes"] = () => { closeModal(); eatNow(Date.now()); };
+  ACT["fa-cancel"] = () => openModal({ title: "¿Descartar este ayuno?", body: "<p>Se borra el ayuno en curso y no queda en el historial.</p>", actions: [{ t: "Descartar", act: "fa-cancel-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });
+  ACT["fa-cancel-yes"] = () => { closeModal(); fastSave(f => { f.cur = null; }); toast("Ayuno descartado."); };
+  ACT["fa-edit"] = () => { const c = ST.data().fast?.cur; if (c) timeModal(c.k === "fast" ? "Inicio del ayuno" : "Inicio de la ventana de comida", c.k === "fast" ? "¿A qué hora comiste por última vez?" : "¿A qué hora empezaste a comer?", "fa-edit-yes", c.start); };
+  ACT["fa-edit-yes"] = () => { const t = readDT(); if (t == null) return; closeModal(); fastSave(f => { if (f.cur) f.cur.start = t; }); toast("Hora actualizada."); };
+  ACT["fa-past"] = () => timeModal("¿Cuándo dejaste de comer?", "Elegí la hora de tu última comida: el ayuno cuenta desde ahí.", "fa-past-yes", Date.now() - HOUR);
+  ACT["fa-past-yes"] = () => { const t = readDT(); if (t == null) return; closeModal(); startFast(t); };
+  ACT["fa-water"] = b => fastSave(f => { if (f.cur?.k === "fast") f.cur.water = L.clamp((f.cur.water || 0) + +b.dataset.d, 0, 30); });
+  ACT["fa-save"] = () => {
+    const c = readFastForm(), err = $("#fa-perr");
+    if (c.age != null && (c.age < 12 || c.age > 100)) { err.textContent = "Revisá la edad."; $("#fa-age").focus(); return; }
+    if (c.height != null && (c.height < 120 || c.height > 230)) { err.textContent = "Revisá la altura: va en centímetros, entre 120 y 230."; $("#fa-height").focus(); return; }
+    if (c.weight != null && (c.weight < 30 || c.weight > 300)) { err.textContent = "Revisá el peso: tiene que estar entre 30 y 300 kg."; $("#fa-weight").focus(); return; }
+    err.textContent = "";
+    ui.fdraft = null;
+    fastSave(f => { f.cfg = { ...f.cfg, ...c, ok: true }; if (f.cur?.k === "fast") f.cur.goal = c.hours; });
+    const s = PU.settings();
+    toast(s.fastOn && s.code ? "Plan guardado. Generá un código de avisos nuevo en Perfil → Notificaciones." : "Plan de ayuno guardado.");
+  };
+  ACT["fa-del"] = b => fastSave(f => { f.log = f.log.filter(x => x.id !== b.dataset.id); });
+  ACT["fa-more"] = () => { ui.fastN += 20; render(); };
+  ACT["fa-w-add"] = () => {
+    const kg = L.parseNum($("#fa-wkg")?.value);
+    if (kg == null || kg < 30 || kg > 300) { toast("Escribí tu peso en kg (entre 30 y 300)."); $("#fa-wkg")?.focus(); return; }
+    const t = L.today();
+    fastSave(f => { f.weights = f.weights.filter(w => w.date !== t).concat({ date: t, kg }); f.cfg.weight = kg; });
+    ui.fdraft = null;
+    toast(`Peso registrado: ${L.fkg(kg)}.`);
+  };
   // Estadísticas
   ACT["range"] = b => { ui.range = b.dataset.v; render(); };
 
@@ -1182,6 +1455,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   document.addEventListener("input", e => {
     const el = e.target;
     if (el.closest("#pf")) { ui.pdraft = readProfileForm(); return; }
+    if (el.closest("#fa-plan")) { ui.fdraft = readFastForm(); return; }
     if (el.dataset.set === "w" || el.dataset.set === "r") {
       const o = sessFor(el.dataset.u), st = o?.ex?.sets[+el.dataset.j];
       if (!st) return;
@@ -1243,9 +1517,10 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       ST.savePlan(plan);
       return;
     }
-    if (el.id === "ps-train" || el.id === "ps-rect" || el.id === "ps-rec-on") {
+    if (el.closest("#fa-plan")) { ui.fdraft = readFastForm(); const o = $("#fa-sched"); if (o) o.innerHTML = fastSchedTxt(F.schedule(ui.fdraft)); return; }
+    if (el.id === "ps-train" || el.id === "ps-rect" || el.id === "ps-rec-on" || el.id === "ps-fast-on") {
       const s = PU.settings();
-      if (el.id === "ps-train") s.train = +el.value; else if (el.id === "ps-rect") s.rec = +el.value; else s.recOn = el.checked;
+      if (el.id === "ps-train") s.train = +el.value; else if (el.id === "ps-rect") s.rec = +el.value; else if (el.id === "ps-fast-on") s.fastOn = el.checked; else s.recOn = el.checked;
       PU.saveSettings(s);
       const sel = $("#ps-rect"); if (sel) sel.disabled = !s.recOn;
       schedule();
@@ -1260,7 +1535,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       case "qc-q": (ui.qc = ui.qc || {}).quality = +el.value; return;
     }
   });
-  document.addEventListener("submit", e => { e.preventDefault(); if (e.target.id === "pf") ACT["pf-save"](); });
+  document.addEventListener("submit", e => { e.preventDefault(); if (e.target.id === "pf") ACT["pf-save"](); else if (e.target.id === "fa-plan") ACT["fa-save"](); });
   document.addEventListener("toggle", e => {
     const el = e.target;
     if (el.dataset?.item) { if (el.open) ui.openItem = el.dataset.item; else if (ui.openItem === el.dataset.item) ui.openItem = null; }
@@ -1286,9 +1561,9 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   }
   function start(saved) {
     const sv = saved && typeof saved === "object" ? saved.ui : null;
-    if (sv && typeof sv === "object") for (const k of ["exQ", "exM", "exOwn", "range", "statEx", "calM", "calSel", "recDate", "histN", "sound", "pdraft", "rdraft", "rdirty", "openItem"]) if (k in sv) ui[k] = sv[k];
+    if (sv && typeof sv === "object") for (const k of ["exQ", "exM", "exOwn", "range", "statEx", "calM", "calSel", "recDate", "histN", "sound", "pdraft", "rdraft", "rdirty", "openItem", "fdraft"]) if (k in sv) ui[k] = sv[k];
     if (saved?.demo) ST.enterDemo();
-    window.claude?.hot?.snapshot?.(() => ({ ui: { exQ: ui.exQ, exM: ui.exM, exOwn: ui.exOwn, range: ui.range, statEx: ui.statEx, calM: ui.calM, calSel: ui.calSel, recDate: ui.recDate, histN: ui.histN, sound: ui.sound, pdraft: ui.pdraft, rdraft: ui.rdraft, rdirty: ui.rdirty, openItem: ui.openItem }, demo: S.demoOn }));
+    window.claude?.hot?.snapshot?.(() => ({ ui: { exQ: ui.exQ, exM: ui.exM, exOwn: ui.exOwn, range: ui.range, statEx: ui.statEx, calM: ui.calM, calSel: ui.calSel, recDate: ui.recDate, histN: ui.histN, sound: ui.sound, pdraft: ui.pdraft, rdraft: ui.rdraft, rdirty: ui.rdirty, openItem: ui.openItem, fdraft: ui.fdraft }, demo: S.demoOn }));
     setupModal();
     soundLabel();
     $("#logo").src = iconURL("entrenamiento", 2);

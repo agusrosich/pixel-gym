@@ -1,9 +1,10 @@
 // Pixel Gym: guardado. En la versión instalable los datos quedan en este dispositivo (localStorage).
 import { sortSessions, demoData } from "./logic.js";
+import { demoFast } from "./fast.js";
 
 const use = n => (window.claude?.use ? window.claude.use(n) : Promise.resolve(null));
 const LSK = "pixelgym.v1";
-const emptyData = () => ({ profile: null, plan: null, sessions: new Map(), rec: new Map() });
+const emptyData = () => ({ profile: null, plan: null, fast: null, sessions: new Map(), rec: new Map() });
 
 export const S = {
   mode: "loading",       // loading | db | local
@@ -21,7 +22,7 @@ export const S = {
 };
 
 let db = null, uidv = null, unsubs = [], slowTimer = 0, skipTimer = 0, fallbackTimer = 0, gen = 0;
-const confirmed = { profile: false, plan: false, ses: false, rec: false };
+const confirmed = { profile: false, plan: false, fast: false, ses: false, rec: false };
 const pend = new Map();
 let viewCache = null;
 
@@ -54,19 +55,19 @@ export function data() {
   const sessions = sortSessions([...d.sessions.values()]);
   const recList = [...d.rec.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
   const rec = Object.fromEntries(recList.map(r => [r.date, r]));
-  viewCache = { profile: d.profile, plan: d.plan, sessions, rec, recList, demo: S.demoOn };
+  viewCache = { profile: d.profile, plan: d.plan, fast: d.fast, sessions, rec, recList, demo: S.demoOn };
   return viewCache;
 }
 
 // ---------- modo local (localStorage) ----------
 function readLocal() { try { const raw = localStorage.getItem(LSK); return raw ? JSON.parse(raw) : null; } catch { return null; } }
 function serialize(d, extra = {}) {
-  return { v: 1, profile: d.profile, plan: d.plan, sessions: [...d.sessions.values()], rec: [...d.rec.values()], savedAt: Date.now(), ...extra };
+  return { v: 1, profile: d.profile, plan: d.plan, fast: d.fast, sessions: [...d.sessions.values()], rec: [...d.rec.values()], savedAt: Date.now(), ...extra };
 }
 function fromSerialized(o) {
   const d = emptyData();
   if (!o) return d;
-  d.profile = o.profile || null; d.plan = o.plan || null;
+  d.profile = o.profile || null; d.plan = o.plan || null; d.fast = o.fast || null;
   for (const s of o.sessions || []) if (s && s.id && s.date) d.sessions.set(s.id, s);
   for (const r of o.rec || []) if (r && r.date) d.rec.set(r.date, r);
   return d;
@@ -105,11 +106,12 @@ function startLocal(why) {
 
 // ---------- mezcla (gana lo más nuevo) ----------
 function mergeData(dst, src) {
-  const out = { profile: false, plan: false, ses: new Set(), rec: new Set() };
+  const out = { profile: false, plan: false, fast: false, ses: new Set(), rec: new Set() };
   if (!src) return out;
   const newer = (a, b) => !b || (a?.upd || 0) > (b?.upd || 0);
   if (src.profile && newer(src.profile, dst.profile)) { dst.profile = src.profile; out.profile = true; }
   if (src.plan && newer(src.plan, dst.plan)) { dst.plan = src.plan; out.plan = true; }
+  if (src.fast && newer(src.fast, dst.fast)) { dst.fast = src.fast; out.fast = true; }
   for (const s of src.sessions || []) if (s?.id && s.date && newer(s, dst.sessions.get(s.id))) { dst.sessions.set(s.id, s); out.ses.add(month(s.date)); }
   for (const r of src.rec || []) if (r?.date && newer(r, dst.rec.get(r.date))) { dst.rec.set(r.date, r); out.rec.add(month(r.date)); }
   return out;
@@ -120,7 +122,7 @@ function localPending() {
   const since = o.syncedAt || 0;
   const ses = (o.sessions || []).filter(s => (s.upd || 1) > since).length;
   const rec = (o.rec || []).filter(r => (r.upd || 1) > since).length;
-  const prof = o.profile && (o.profile.upd || 1) > since ? 1 : 0;
+  const prof = (o.profile && (o.profile.upd || 1) > since) || (o.fast && (o.fast.upd || 1) > since) ? 1 : 0;
   return ses + rec + prof ? { ses, rec, prof } : null;
 }
 export function importLocal() {
@@ -129,6 +131,7 @@ export function importLocal() {
   const m = mergeData(S.real, o);
   if (m.profile) persist("profile");
   if (m.plan) persist("plan");
+  if (m.fast) persist("fast");
   for (const k of m.ses) persist("ses", k);
   for (const k of m.rec) persist("rec", k);
   o.syncedAt = Date.now();
@@ -148,15 +151,17 @@ export function dismissImport() {
 const P = {
   profile: () => `data/users/${uidv}/profile`,
   plan: () => `data/users/${uidv}/plan`,
+  fast: () => `data/users/${uidv}/fast`,
   ses: () => `data/users/${uidv}/lists/sessions`,
   rec: () => `data/users/${uidv}/lists/recovery`
 };
-const allConfirmed = () => confirmed.profile && confirmed.plan && confirmed.ses && confirmed.rec;
+const allConfirmed = () => confirmed.profile && confirmed.plan && confirmed.fast && confirmed.ses && confirmed.rec;
 const isPending = path => { const p = pend.get(path); return !!p && (p.dirty || p.inflight); };
 
 function build(kind, m) {
   if (kind === "profile") return () => S.real.profile;
   if (kind === "plan") return () => S.real.plan;
+  if (kind === "fast") return () => S.real.fast;
   if (kind === "ses") return () => {
     const items = {};
     for (const s of S.real.sessions.values()) if (month(s.date) === m) items[s.id] = s;
@@ -168,7 +173,8 @@ function build(kind, m) {
     return Object.keys(days).length ? { m, days } : null;
   };
 }
-function pathOf(kind, m) { return kind === "profile" ? P.profile() : kind === "plan" ? P.plan() : P[kind]() + "/" + m; }
+const DOCS = ["profile", "plan", "fast"];
+function pathOf(kind, m) { return DOCS.includes(kind) ? P[kind]() : P[kind]() + "/" + m; }
 
 function persist(kind, m) {
   if (S.demoOn) return;
@@ -289,6 +295,7 @@ function subscribe() {
   try {
     unsubs.push(db.doc(P.profile()).onSnapshot(docListener("profile"), listenerError));
     unsubs.push(db.doc(P.plan()).onSnapshot(docListener("plan"), listenerError));
+    unsubs.push(db.doc(P.fast()).onSnapshot(docListener("fast"), listenerError));
     unsubs.push(db.collection(P.ses()).onSnapshot(colListener("ses"), listenerError));
     unsubs.push(db.collection(P.rec()).onSnapshot(colListener("rec"), listenerError));
   } catch (e) {
@@ -330,6 +337,7 @@ export async function init() {
 const stamp = o => ({ ...clean(o), upd: Date.now() });
 export function saveProfile(p) { cur().profile = stamp(p); persist("profile"); changed(); }
 export function savePlan(plan) { cur().plan = stamp(plan); persist("plan"); changed(); }
+export function saveFast(f) { cur().fast = stamp(f); persist("fast"); changed(); }
 export function saveSession(s) { const v = stamp(s); cur().sessions.set(v.id, v); persist("ses", month(v.date)); changed(); return v; }
 export function deleteSession(id) {
   const s = cur().sessions.get(id);
@@ -353,7 +361,7 @@ export function wipe() {
   S.real = emptyData();
   if (S.mode === "local") { try { localStorage.removeItem(LSK); } catch { /* nada */ } statusIdle(); }
   else if (S.mode === "db") {
-    persist("profile"); persist("plan");
+    persist("profile"); persist("plan"); persist("fast");
     for (const m of ms) persist("ses", m);
     for (const m of mr) persist("rec", m);
   }
@@ -364,11 +372,12 @@ export function exportJSON() { return JSON.stringify(serialize(cur()), null, 2);
 // Importar una copia de seguridad (por ejemplo, la de la versión de Claude). Se mezcla: gana lo más nuevo.
 export function importBackup(o) {
   if (typeof o === "string") o = JSON.parse(o);
-  if (!o || typeof o !== "object" || !(o.profile || o.plan || Array.isArray(o.sessions) || Array.isArray(o.rec))) throw new Error("formato");
+  if (!o || typeof o !== "object" || !(o.profile || o.plan || o.fast || Array.isArray(o.sessions) || Array.isArray(o.rec))) throw new Error("formato");
   if (S.demoOn) exitDemo();
   const m = mergeData(S.real, o);
   if (m.profile) persist("profile");
   if (m.plan) persist("plan");
+  if (m.fast) persist("fast");
   for (const k of m.ses) persist("ses", k);
   for (const k of m.rec) persist("rec", k);
   changed();
@@ -379,7 +388,7 @@ export function importBackup(o) {
 // ---------- demo ----------
 export function enterDemo() {
   const d = demoData(), x = emptyData();
-  x.profile = d.profile; x.plan = d.plan;
+  x.profile = d.profile; x.plan = d.plan; x.fast = demoFast(d.profile);
   for (const s of d.sessions) x.sessions.set(s.id, s);
   for (const r of d.rec) x.rec.set(r.date, r);
   S.demo = x; S.demoOn = true;

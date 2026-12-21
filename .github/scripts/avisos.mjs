@@ -56,6 +56,12 @@ function trainMsg(wd) {
     url: "./#entrenamiento", tag: "pg-entreno"
   };
 }
+const hs = h => (h === 1 ? "1 hora" : `${h} horas`);
+const fastMsg = {
+  abre: f => ({ title: "Se abre tu ventana de comida", body: `Completaste ${hs(f.h)} de ayuno: ya podés comer. Tenés ${hs(f.win)}. Tocá «Empecé a comer» en Pixel Gym.`, url: "./#ayuno", tag: "pg-ayuno" }),
+  cierra: f => ({ title: "Se cierra tu ventana de comida", body: `Es hora de dejar de comer: empieza tu ayuno de ${hs(f.h)}. Agua, café o té sin azúcar están permitidos.`, url: "./#ayuno", tag: "pg-ayuno" }),
+  quema: () => ({ title: "Entraste en quema de grasa", body: "Llevás 12 horas de ayuno: tu cuerpo empieza a usar cada vez más grasa como energía. ¡Seguí así y tomá agua!", url: "./#ayuno", tag: "pg-quema" })
+};
 const recMsg = () => ({ title: "Check-in de recuperación", body: "¿Cómo dormiste y cómo llegás hoy? Anotalo en 30 segundos y ajustamos tu entrenamiento.", url: "./#recuperacion", tag: "pg-checkin" });
 
 let state = { sent: {} };
@@ -65,7 +71,6 @@ const due = [];
 if (PRUEBA) due.push({ id: null, msg: { title: "Pixel Gym", body: "¡Los avisos funcionan! Te vamos a avisar los días de entrenamiento.", url: "./#perfil", tag: "pg-prueba" } });
 else {
   for (const c of candidates) {
-    if (cfg.from && c.date < cfg.from) continue;
     const check = (kind, target, make) => {
       if (target == null) return;
       const elapsed = now.min + c.ago - target;
@@ -74,12 +79,19 @@ else {
       const msg = make();
       if (msg) due.push({ id, msg });
     };
+    const f = cfg.fast;
+    if (f) {
+      check("ayuno-abre", f.open, () => fastMsg.abre(f));
+      check("ayuno-cierra", f.close, () => fastMsg.cierra(f));
+      check("ayuno-quema", f.burn, () => fastMsg.quema(f));
+    }
+    if (cfg.from && c.date < cfg.from) continue;
     check("entreno", cfg.train, () => trainMsg(c.wd));
     check("checkin", cfg.rec, recMsg);
   }
 }
 
-console.log(`Hora local (${tz}): ${now.date} ${hm(now.min)}. Entrenamiento a las ${cfg.train == null ? "—" : hm(cfg.train)}${cfg.rec == null ? "" : `, check-in a las ${hm(cfg.rec)}`}.`);
+console.log(`Hora local (${tz}): ${now.date} ${hm(now.min)}. Entrenamiento a las ${cfg.train == null ? "—" : hm(cfg.train)}${cfg.rec == null ? "" : `, check-in a las ${hm(cfg.rec)}`}${cfg.fast ? `. Ayuno: comer de ${hm(cfg.fast.open)} a ${hm(cfg.fast.close)}` : ""}.`);
 if (!due.length) { console.log("Nada para mandar en este momento."); process.exit(0); }
 
 // ---------- envío ----------

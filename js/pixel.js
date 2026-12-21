@@ -65,7 +65,10 @@ const ICONS = {
   down: ["..ccc..", "..ccc..", "ccccccc", ".ccccc.", "..ccc..", "...c..."],
   keep: ["...g...", "...gg..", "ggggggg", "ggggggg", "...gg..", "...g..."],
   deload: ["ggggggg", ".ggggg.", "..ggg..", "...g...", "..ggg..", ".ggggg.", "ggggggg"],
-  clock: ["..www..", ".wwdww.", "wwwdwww", "wwwddww", "wwwwwww", ".wwwww.", "..www.."]
+  clock: ["..www..", ".wwdww.", "wwwdwww", "wwwddww", "wwwwwww", ".wwwww.", "..www.."],
+  ayuno: ["aaaaaaa", ".wgggw.", "..wgw..", "...g...", "..w.w..", ".w.g.w.", "wggggg.", "aaaaaaa"],
+  fuego: ["...c...", "..cc...", "..ccc.c", ".cgcccc", ".cggcc.", "ccgggcc", "ccgwgcc", ".cgggc."],
+  gota: ["...a...", "..aaa..", ".aaaaa.", "aawaaaa", "aawaaaa", ".aaaaa.", "..aaa.."]
 };
 const iconCache = {};
 export function iconURL(name, scale = 3) {
@@ -87,8 +90,9 @@ export function iconURL(name, scale = 3) {
   return (iconCache[key] = c.toDataURL());
 }
 
-// ---------- bucle de animación compartido (10 fps, estética retro) ----------
-const FPS = 10;
+// ---------- bucle de animación compartido ----------
+// 20 fps: el movimiento se ve fluido y el redondeo a píxel enteros mantiene la estética retro.
+const FPS = 20;
 const items = new Set();
 let io = null;
 try { io = new IntersectionObserver(es => { for (const e of es) { const it = e.target._anim; if (it) it.vis = e.isIntersecting; } }); } catch { io = null; }
@@ -116,29 +120,39 @@ requestAnimationFrame(tick);
 
 // ---------- figura (vista lateral con cinemática inversa) ----------
 const L = { T: 12, HO: 6, U: 7, A: 7, F: 9, S: 9, FT: 3 };
-function ik(a, b, L1, L2, pref) {
+// Cinemática inversa de dos segmentos.
+// side (+1 / −1) fija hacia qué lado se dobla la articulación durante toda la repetición: así rodillas y codos
+// no "saltan" de un lado al otro a mitad del movimiento. Cerca de la extensión completa la distancia se frena
+// de forma suave (soft IK), para que la articulación no se trabe de golpe al estirarse.
+const SOFT = 0.9;
+function ik(a, b, L1, L2, side) {
   let dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy);
-  if (d < 0.01) { dx = pref[0]; dy = pref[1]; d = Math.hypot(dx, dy) || 1; }
-  const ux = dx / d, uy = dy / d;
-  const dd = Math.min(L1 + L2 - 0.05, Math.max(Math.abs(L1 - L2) + 0.6, d));
+  if (d < 0.01) { dx = 0; dy = 1; d = 1; }
+  const ux = dx / d, uy = dy / d, ds = L1 + L2 - SOFT;
+  const dd = Math.max(Math.abs(L1 - L2) + 0.6, d > ds ? ds + SOFT * (1 - Math.exp(-(d - ds) / SOFT)) : d);
   const x = (L1 * L1 - L2 * L2 + dd * dd) / (2 * dd);
   const h = Math.sqrt(Math.max(0, L1 * L1 - x * x));
-  let qx = -uy, qy = ux;
-  if (qx * pref[0] + qy * pref[1] < 0) { qx = -qx; qy = -qy; }
+  const qx = -uy * side, qy = ux * side;
   return [[a[0] + ux * x + qx * h, a[1] + uy * x + qy * h], [a[0] + ux * dd, a[1] + uy * dd]];
+}
+// Lado de flexión que pide la preferencia del fotograma (y qué tan clara es: |cos|).
+function bendOf(a, b, pref) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], n = Math.hypot(dx, dy) * Math.hypot(pref[0], pref[1]) || 1;
+  const c = (-dy * pref[0] + dx * pref[1]) / n;
+  return [c < 0 ? -1 : 1, Math.abs(c)];
 }
 
 // Fotogramas clave: h cadera, t ángulo del torso (0 = vertical), w mano, a tobillo, ft ángulo del pie.
 // hr: mano relativa al hombro. hh: mano relativa a la cadera. kp/ep: hacia dónde se doblan rodilla y codo.
 export const TPL = {
   idle: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32.7], t: 0, w: [31, 33.7], a: [30, 50] }], dur: 2.6 },
-  flex: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32], t: 0, w: [37, 13], a: [30, 50] }], ep: [1, 0.3], dur: 2.2 },
+  flex: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32], t: 0, w: [37, 13], a: [30, 50] }], ep: [1, 0.3], sides: { arm: 1 }, tempo: [0.5, 0.7, 0.9, 0.8], dur: 2.8 },
   cheer: { f: [{ h: [30, 32], t: 0, w: [35, 9], a: [30, 50] }, { h: [30, 29], t: 0, w: [36, 6], a: [30, 47] }], ep: [1, 0.3], dur: 0.7 },
   squat: { f: [{ h: [30, 32], t: 0, w: [-2, 0], a: [30, 50] }, { h: [22, 42], t: 45, w: [-2, 0], a: [30, 50] }], hr: 1, ep: [0, 1], eq: ["plateBack"], lab: ["Bajada", "Subida"], dur: 2.6 },
   goblet: { f: [{ h: [30, 32], t: 0, w: [4, 4], a: [30, 50] }, { h: [23, 43], t: 25, w: [4, 4], a: [30, 50] }], hr: 1, ep: [0.3, 1], eq: ["tool"], lab: ["Bajada", "Subida"], dur: 2.6 },
   bwsquat: { f: [{ h: [30, 32], t: 0, w: [11, 1], a: [30, 50] }, { h: [23, 43], t: 35, w: [11, 1], a: [30, 50] }], hr: 1, ep: [0, 1], lab: ["Bajada", "Subida"], dur: 2.4 },
   deadlift: { f: [{ h: [24, 37], t: 50, w: [33, 45], a: [30, 50] }, { h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }], ep: [0, 1], eq: ["plateHand"], pr: 6, lab: ["Subida", "Bajada"], dur: 2.6 },
-  rdl: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [25, 34], t: 70, w: [35, 43], a: [30, 50] }], ep: [0, 1], eq: ["plateHand"], lab: ["Bajada", "Subida"], dur: 2.8 },
+  rdl: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [25, 34], t: 70, w: [35, 43], a: [30, 50] }], ep: [0, 1], sides: { arm: 1 }, eq: ["plateHand"], lab: ["Bajada", "Subida"], dur: 2.8 },
   bench: { f: [{ h: [38, 35], t: -90, w: [27, 22], a: [44, 50] }, { h: [38, 35], t: -90, w: [28, 30], a: [44, 50] }], kp: [0, -1], ep: [0, 1], eq: ["pad", "plateHand"], lab: ["Bajada", "Empuje"], dur: 2.4 },
   inclineDb: { f: [{ h: [36, 39], t: -55, w: [25, 19], a: [46, 50] }, { h: [36, 39], t: -55, w: [28, 29], a: [46, 50] }], kp: [0.4, -1], ep: [0.3, 1], eq: ["pad", "tool"], lab: ["Bajada", "Empuje"], dur: 2.4 },
   machinePress: { f: [{ h: [24, 40], t: 0, w: [31, 27], a: [34, 50] }, { h: [24, 40], t: 0, w: [37, 26], a: [34, 50] }], kp: [1, -1], ep: [-0.6, 0.8], eq: ["seat", "pad", "handle"], lab: ["Empuje", "Vuelta"], dur: 2.2 },
@@ -153,7 +167,7 @@ export const TPL = {
   row: { f: [{ h: [24, 34], t: 65, w: [35, 41], a: [30, 50] }, { h: [24, 34], t: 65, w: [31, 32], a: [30, 50] }], ep: [-0.6, -1], eq: ["plateHand"], lab: ["Tirón", "Bajada"], dur: 2.2 },
   dbRow: { f: [{ h: [24, 34], t: 70, w: [36, 43], w2: [45, 40], a: [30, 50] }, { h: [24, 34], t: 70, w: [30, 33], w2: [45, 40], a: [30, 50] }], ep: [-0.6, -1], ep2: [0.3, 1], eq: ["box", "tool"], box: [40, 41, 57], lab: ["Tirón", "Bajada"], dur: 2.2 },
   cableRow: { f: [{ h: [22, 42], t: 15, w: [38, 32], a: [39, 46] }, { h: [22, 42], t: -5, w: [27, 35], a: [39, 46] }], kp: [0, -1], ep: [-1, 0.2], eq: ["cable", "seat", "handle"], pulley: [58, 33], tower: 56, rects: [[42, 38, 2, 13]], lab: ["Tirón", "Vuelta"], dur: 2.4 },
-  invertedRow: { f: [{ h: [26, 45.7], t: 76, w: [40, 31], a: [9, 49], ft: 20 }, { h: [24, 40.5], t: 58, w: [40, 31], a: [9, 49], ft: 20 }], kp: [0, -1], ep: [-0.5, 1], eq: ["low"], lab: ["Tirón", "Bajada"], dur: 2.2 },
+  invertedRow: { f: [{ h: [26, 45.7], t: 76, w: [40, 29.5], a: [9, 49], ft: 20 }, { h: [24, 40.5], t: 58, w: [40, 29.5], a: [9, 49], ft: 20 }], kp: [0, -1], ep: [-0.5, 1], eq: ["low"], lab: ["Tirón", "Bajada"], dur: 2.2 },
   curl: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32], t: 0, w: [35, 22], a: [30, 50] }], ep: [-0.2, 1], eq: ["tool"], lab: ["Subida", "Bajada"], dur: 2.2 },
   pushdown: { f: [{ h: [30, 32], t: 8, w: [37, 26], a: [30, 50] }, { h: [30, 32], t: 8, w: [34, 33], a: [30, 50] }], ep: [-1, 0.3], eq: ["cable", "handle"], pulley: [40, 4], tower: 46, lab: ["Extensión", "Vuelta"], dur: 2.2 },
   skullcrusher: { f: [{ h: [38, 35], t: -90, w: [24, 22], a: [44, 50] }, { h: [38, 35], t: -90, w: [18, 30], a: [44, 50] }], kp: [0, -1], ep: [0.3, -1], eq: ["pad", "tool"], lab: ["Bajada", "Extensión"], dur: 2.4 },
@@ -167,7 +181,7 @@ export const TPL = {
   hipThrust: { f: [{ h: [25.5, 49.5], t: -45, w: [1, -4], a: [38, 50] }, { h: [29, 41], t: -90, w: [1, -4], a: [38, 50] }], hh: 1, kp: [0, -1], eq: ["box", "plateHip"], box: [3, 42, 18], lab: ["Subida", "Bajada"], dur: 2.4 },
   glutebridge: { f: [{ h: [27, 48], t: -90, w: [24, 50], a: [36, 50] }, { h: [25, 42], t: -121, w: [24, 50], a: [36, 50] }], kp: [0, -1], ep: [0, 1], lab: ["Subida", "Bajada"], dur: 2.4 },
   calfRaise: { f: [{ h: [30, 32], t: 0, w: [1, 13], a: [30, 50], ft: 90 }, { h: [30, 30], t: 0, w: [1, 13], a: [30, 48], ft: 135 }], hr: 1, eq: ["tool"], lab: ["Subida", "Bajada"], dur: 1.8 },
-  swing: { f: [{ h: [24, 34], t: 60, w: [29, 41], a: [30, 50] }, { h: [30, 32], t: 0, w: [43, 21], a: [30, 50] }], ep: [-0.3, 1], eq: ["tool"], lab: ["Impulso", "Vuelta"], dur: 1.6 },
+  swing: { f: [{ h: [24, 34], t: 60, w: [29, 41], a: [30, 50] }, { h: [30, 32], t: 0, w: [43, 21], a: [30, 50] }], ep: [-0.3, 1], eq: ["tool"], lab: ["Impulso", "Vuelta"], tempo: [0.06, 0.75, 0.1, 0.85], dur: 1.6 },
   plank: { f: [{ h: [25, 44], t: 85, w: [44, 50], a: [8, 48], ft: 180 }, { h: [25, 43.4], t: 85, w: [44, 50], a: [8, 48], ft: 180 }], ep: [-0.5, 1], lab: ["Sostené", "Sostené"], dur: 3 },
   crunch: { f: [{ h: [30, 48], t: -90, w: [3, -3], a: [40, 50] }, { h: [30, 48], t: -60, w: [3, -3], a: [40, 50] }], hr: 1, kp: [0, -1], ep: [1, 0], lab: ["Subida", "Bajada"], dur: 2.2 },
   hangingLegRaise: { f: [{ h: [32, 29], t: 0, w: [32, 4], a: [32, 47] }, { h: [32, 29], t: -8, w: [32, 4], a: [41, 38] }], kp: [1, -1], ep: [0.3, 1], eq: ["bar"], lab: ["Subida", "Bajada"], dur: 2.4 },
@@ -184,6 +198,34 @@ function pose(tpl, ph) {
     k[key] = Array.isArray(a) ? lp(a, b, ph) : lerp(a, b, ph);
   }
   return k;
+}
+
+// ---------- ritmo de la repetición ----------
+// Una repetición real no es una onda pareja: hay una pausa breve en cada extremo y la fase excéntrica
+// (bajar, volver) es más lenta y controlada que la concéntrica. tempo = [pausa en A, A→B, pausa en B, B→A].
+const ECC = new Set(["Bajada", "Vuelta", "Apertura"]);
+const ease = x => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
+function tempoOf(tpl) {
+  if (tpl._tempo !== undefined) return tpl._tempo;
+  let tp = tpl.tempo || null;
+  const lab = tpl.lab;
+  if (!tp && lab && lab[0] !== lab[1]) {
+    const e0 = ECC.has(lab[0]), e1 = ECC.has(lab[1]);
+    tp = [e1 ? 0.14 : 0.32, e0 ? 1.3 : 0.95, e0 ? 0.14 : 0.32, e1 ? 1.3 : 0.95];
+  }
+  if (tp) { const s = tp.reduce((a, b) => a + b, 0); let acc = 0; tp = tp.map(v => (acc += v / s)); }
+  return (tpl._tempo = tp);
+}
+// Devuelve la fase (0 = fotograma A, 1 = fotograma B) y la etiqueta del tramo para un instante dado.
+function phaseAt(tpl, time) {
+  const dur = tpl.dur || 2.4, u = (((time % dur) + dur) % dur) / dur, lab = tpl.lab || ["", ""];
+  const tp = tempoOf(tpl);
+  if (!tp) { const s = Math.sin(2 * Math.PI * u); return { ph: 0.5 - 0.5 * Math.cos(2 * Math.PI * u), lab: s >= 0 ? lab[0] : lab[1] }; }
+  const [a, b, c] = tp;
+  if (u < a) return { ph: 0, lab: lab[0] };
+  if (u < b) return { ph: ease((u - a) / (b - a)), lab: lab[0] };
+  if (u < c) return { ph: 1, lab: lab[0] };
+  return { ph: 1 - ease((u - c) / (1 - c)), lab: lab[1] };
 }
 
 function plate(g, p, r) { disc(g, p[0], p[1], r + 1, P.out); disc(g, p[0], p[1], r, P.plate); disc(g, p[0], p[1], r - 1.6, P.plate2); disc(g, p[0], p[1], 1.5, P.hub); }
@@ -265,40 +307,85 @@ function arm(g, sho, elb, hand, back) {
   line(g, elb, hand, 3, back ? P.sk2 : P.sk);
 }
 
-function drawSide(g, tpl, k, tool) {
+// Resuelve las articulaciones de la vista lateral. Con sides = null usa la preferencia de cada fotograma
+// y además informa qué lado pidió cada miembro (para fijarlo después con lockSides).
+function solveSide(tpl, k, sides) {
   const td = dir(k.t), hip = k.h, sho = add(hip, td, L.T), hd = add(sho, td, L.HO);
   const tgt = w => (tpl.hr ? add(sho, w) : tpl.hh ? add(hip, w) : w);
   const ep = tpl.ep || [-0.4, 1], kp = tpl.kp || [1, -0.2];
-  const [elb, hand] = ik(sho, tgt(k.w), L.U, L.A, ep);
-  const [elb2, hand2] = k.w2 ? ik(sho, tgt(k.w2), L.U, L.A, tpl.ep2 || ep) : [elb, hand];
-  const [kne, ank] = ik(hip, k.a, L.F, L.S, kp);
-  const [kne2, ank2] = k.a2 ? ik(hip, k.a2, L.F, L.S, tpl.kp2 || kp) : [kne, ank];
-  const J = { t: k.t, td, hip, sho, hand, ank };
-  const front = dir(k.t + 90);
+  const hT = tgt(k.w), hT2 = k.w2 ? tgt(k.w2) : hT, aT = k.a, aT2 = k.a2 || aT;
+  const bend = sides ? null : { arm: bendOf(sho, hT, ep), arm2: bendOf(sho, hT2, tpl.ep2 || ep), leg: bendOf(hip, aT, kp), leg2: bendOf(hip, aT2, tpl.kp2 || kp) };
+  const sd = key => (sides ? sides[key] : bend[key][0]);
+  const [elb, hand] = ik(sho, hT, L.U, L.A, sd("arm"));
+  const [elb2, hand2] = k.w2 ? ik(sho, hT2, L.U, L.A, sd("arm2")) : [elb, hand];
+  const [kne, ank] = ik(hip, aT, L.F, L.S, sd("leg"));
+  const [kne2, ank2] = k.a2 ? ik(hip, aT2, L.F, L.S, sd("leg2")) : [kne, ank];
+  const ft = k.ft ?? ang(sub(ank, kne)) - 90;
+  const ft2 = k.ft2 ?? k.ft ?? ang(sub(ank2, kne2)) - 90;
+  return { t: k.t, td, hip, sho, hd, elb, hand, elb2, hand2, kne, ank, kne2, ank2, ft, ft2, bend };
+}
+// Fija, para toda la repetición, el lado de flexión de cada miembro: el que el fotograma pide con más claridad.
+function lockSides(tpl) {
+  if (tpl._sides) return tpl._sides;
+  const best = {};
+  for (let i = 0; i <= 20; i++) {
+    const ph = i / 20;
+    const b = tpl.view === "front" ? frontBends(tpl, pose(tpl, ph)) : solveSide(tpl, pose(tpl, ph), null).bend;
+    for (const key in b) if (!best[key] || b[key][1] > best[key][1]) best[key] = b[key];
+  }
+  const s = {};
+  for (const key in best) s[key] = best[key][0];
+  return (tpl._sides = { ...s, ...tpl.sides }); // tpl.sides: lado elegido a mano cuando la pose final manda
+}
+
+function renderSide(g, tpl, J, tool) {
+  const front = dir(J.t + 90);
   const o = [-Math.round(front[0]), -Math.round(front[1])];
   const eq = tpl.eq || [];
   for (const id of eq) if (EQD[id] && EQD[id].back) EQD[id].f(g, J, tpl, tool);
   for (const r of tpl.rects || []) rectO(g, r[0], r[1], r[2], r[3], P.frame);
-  leg(g, add(hip, o), add(kne2, o), add(ank2, o), k.ft2 ?? k.ft, true);
-  arm(g, add(sho, o), add(elb2, o), add(hand2, o), true);
-  line(g, hip, sho, 8, P.out);
-  const hm = add(hip, td, 3);
-  line(g, hip, hm, 6, P.pt); line(g, hm, sho, 6, P.sh);
-  line(g, sho, add(sho, td, 2.5), 3, P.sk);
-  head(g, hd, front, td, false);
-  leg(g, hip, kne, ank, k.ft, false);
-  arm(g, sho, elb, hand, false);
+  leg(g, add(J.hip, o), add(J.kne2, o), add(J.ank2, o), J.ft2, true);
+  arm(g, add(J.sho, o), add(J.elb2, o), add(J.hand2, o), true);
+  line(g, J.hip, J.sho, 8, P.out);
+  const hm = add(J.hip, J.td, 3);
+  line(g, J.hip, hm, 6, P.pt); line(g, hm, J.sho, 6, P.sh);
+  line(g, J.sho, add(J.sho, J.td, 2.5), 3, P.sk);
+  head(g, J.hd, front, J.td, false);
+  leg(g, J.hip, J.kne, J.ank, J.ft, false);
+  arm(g, J.sho, J.elb, J.hand, false);
   for (const id of eq) if (EQD[id] && !EQD[id].back) EQD[id].f(g, J, tpl, tool);
 }
 
-function drawFront(g, tpl, k, tool) {
+// Mezcla dos poses laterales (para pasar de un ejercicio a otro sin saltos).
+// Brazos y piernas se mezclan relativos al hombro y la cadera, así acompañan al torso.
+const angLerp = (a, b, t) => a + ((((b - a) % 360) + 540) % 360 - 180) * t;
+export function blendPose(A, B, t) {
+  if (!A || !B || t >= 1) return B;
+  const T = angLerp(A.t, B.t, t), td = dir(T), hip = lp(A.hip, B.hip, t), sho = add(hip, td, L.T);
+  const rel = (key, base, nb) => add(nb, lp(sub(A[key], A[base]), sub(B[key], B[base]), t));
+  return {
+    t: T, td, hip, sho, hd: add(sho, td, L.HO),
+    elb: rel("elb", "sho", sho), hand: rel("hand", "sho", sho), elb2: rel("elb2", "sho", sho), hand2: rel("hand2", "sho", sho),
+    kne: rel("kne", "hip", hip), ank: rel("ank", "hip", hip), kne2: rel("kne2", "hip", hip), ank2: rel("ank2", "hip", hip),
+    ft: angLerp(A.ft, B.ft, t), ft2: angLerp(A.ft2, B.ft2, t)
+  };
+}
+
+function frontBends(tpl, k) {
   const cx = k.c[0], hy = k.c[1], sy = hy - L.T;
+  return {
+    aR: bendOf([cx + 5, sy + 1], [cx + k.w[0], k.w[1]], [1, 0.4]), aL: bendOf([cx - 5, sy + 1], [cx - k.w[0], k.w[1]], [-1, 0.4]),
+    lR: bendOf([cx + 2.5, hy], [cx + k.a[0], k.a[1]], [0.2, -1]), lL: bendOf([cx - 2.5, hy], [cx - k.a[0], k.a[1]], [-0.2, -1])
+  };
+}
+function drawFront(g, tpl, k, tool) {
+  const cx = k.c[0], hy = k.c[1], sy = hy - L.T, sd = lockSides(tpl);
   const shR = [cx + 5, sy + 1], shL = [cx - 5, sy + 1];
-  const [eR, hR] = ik(shR, [cx + k.w[0], k.w[1]], L.U, L.A, [1, 0.4]);
-  const [eL, hL] = ik(shL, [cx - k.w[0], k.w[1]], L.U, L.A, [-1, 0.4]);
+  const [eR, hR] = ik(shR, [cx + k.w[0], k.w[1]], L.U, L.A, sd.aR);
+  const [eL, hL] = ik(shL, [cx - k.w[0], k.w[1]], L.U, L.A, sd.aL);
   const hpR = [cx + 2.5, hy], hpL = [cx - 2.5, hy];
-  const [kR, aR] = ik(hpR, [cx + k.a[0], k.a[1]], L.F, L.S, [0.2, -1]);
-  const [kL, aL] = ik(hpL, [cx - k.a[0], k.a[1]], L.F, L.S, [-0.2, -1]);
+  const [kR, aR] = ik(hpR, [cx + k.a[0], k.a[1]], L.F, L.S, sd.lR);
+  const [kL, aL] = ik(hpL, [cx - k.a[0], k.a[1]], L.F, L.S, sd.lL);
   const cables = (tpl.eq || []).includes("cables");
   if (cables) { tower(g, 0); tower(g, 58); line(g, [3, 6], hL, 1, P.cable); line(g, [61, 6], hR, 1, P.cable); disc(g, 3, 6, 2.3, P.out); disc(g, 61, 6, 2.3, P.out); }
   for (const [hp, kn, an, s] of [[hpL, kL, aL, -1], [hpR, kR, aR, 1]]) {
@@ -321,17 +408,21 @@ function drawFront(g, tpl, k, tool) {
 }
 
 export const FIG_W = 64, FIG_H = 56;
-export function phaseOf(name, time) {
-  const tpl = TPL[name] || TPL.idle, dur = tpl.dur || 2.4;
-  const s = Math.sin((2 * Math.PI * (time % dur)) / dur);
-  const lab = tpl.lab || ["", ""];
-  return s >= 0 ? lab[0] : lab[1];
+export function phaseOf(name, time) { return phaseAt(TPL[name] || TPL.idle, time).lab; }
+// Pose de un ejercicio en un instante (o en una fase fija, 0..1).
+export function poseAt(name, time, fixed) {
+  const tpl = TPL[name] || TPL.idle;
+  const ph = fixed != null ? fixed : phaseAt(tpl, time).ph;
+  const k = pose(tpl, ph);
+  return { tpl, k, J: tpl.view === "front" ? null : solveSide(tpl, k, lockSides(tpl)) };
+}
+export function renderPose(g, p, tool) {
+  if (p.J) renderSide(g, p.tpl, p.J, tool); else drawFront(g, p.tpl, p.k, tool);
 }
 export function drawFigure(g, name, tool, time, fixed) {
-  const tpl = TPL[name] || TPL.idle, dur = tpl.dur || 2.4;
-  const ph = fixed != null ? fixed : 0.5 - 0.5 * Math.cos((2 * Math.PI * (time % dur)) / dur);
-  const k = pose(tpl, ph);
-  if (tpl.view === "front") drawFront(g, tpl, k, tool); else drawSide(g, tpl, k, tool);
+  const p = poseAt(name, time, fixed);
+  renderPose(g, p, tool);
+  return p;
 }
 
 // Lienzo de ejercicio ("video" pixel). ctl: {speed, paused, onPhase}
@@ -351,6 +442,39 @@ export function mountFigure(canvas, name, tool, ctl = {}) {
     if (ctl.onPhase) { const l = phaseOf(name, eff); if (l !== lab) { lab = l; ctl.onPhase(l); } }
   };
   return animate(canvas, draw);
+}
+
+// ---------- llama del ayuno (crece con la fase) ----------
+// level(): 0 (recién empieza) a 4 (ayuno prolongado). Cambia de tamaño con suavidad, nunca de golpe.
+export function mountFlame(canvas, level) {
+  const W = 32, H = 32;
+  canvas.width = W; canvas.height = H;
+  const g = canvas.getContext("2d");
+  let cur = null;
+  const COLS = ["#a82b30", "#ff6b4a", "#ffd23f", "#fff1c9"];
+  return animate(canvas, t => {
+    const target = Math.max(0, Math.min(4, level()));
+    cur = cur == null ? target : cur + (target - cur) * 0.08;
+    g.clearRect(0, 0, W, H);
+    px(g, 6, 28, 20, 3, "#061718"); px(g, 8, 27, 16, 1, "#3d4856");
+    const s = 0.45 + cur * 0.14; // escala de la llama
+    for (let y = 0; y < 26; y++) {
+      const v = y / 26; // 0 abajo, 1 arriba
+      const wob = reduced ? 0 : Math.sin(t * 7 + y * 0.55) * (0.6 + v * 1.4) + Math.sin(t * 3.3 + y * 0.2) * 0.5;
+      const half = (1 - v) ** 0.8 * 9.5 * s * (v < 0.15 ? 0.75 + v * 1.6 : 1);
+      if (half < 0.6 || v > 0.45 + s * 0.55) continue;
+      const cx = 16 + wob * v, yy = 27 - y;
+      for (let k = 0; k < 4; k++) { // de afuera (rojo oscuro) hacia adentro (casi blanco)
+        const hw = half * (1 - k * 0.24) - (k ? v * k * 0.8 : 0);
+        if (hw < 0.5) continue;
+        px(g, Math.round(cx - hw), yy, Math.max(1, Math.round(hw * 2)), 1, COLS[k]);
+      }
+    }
+    if (!reduced && cur > 1.5) for (let i = 0; i < Math.round(cur); i++) { // chispas
+      const p = ((t * 0.9 + i * 0.37) % 1), x = 16 + Math.sin(i * 2.1 + t * 2) * 6, y = 24 - p * 22;
+      if (p < 0.85) px(g, x, y, 1, 1, i % 2 ? "#ffd23f" : "#ff9a7e");
+    }
+  });
 }
 
 // ---------- mapa muscular (frente y espalda) ----------
@@ -440,7 +564,8 @@ function skyFor(h) {
 
 export function makeHero(canvas) {
   const g = canvas.getContext("2d");
-  const st = { anim: "idle", tool: "none", W: 200, H: 72, sc: 3, key: "", wins: [], clouds: [], lights: [], stars: [], conf: [], cx: 100, sky: null, A: null, B: null, clock: null, lastT: 0 };
+  const st = { anim: "idle", tool: "none", W: 200, H: 72, sc: 3, key: "", wins: [], clouds: [], lights: [], stars: [], conf: [], cx: 100, sky: null, A: null, B: null, clock: null, lastT: 0, t0: 0, from: null, bt: 0, lastJ: null };
+  const BLEND = 0.45;
 
   function build() {
     const W = st.W, H = st.H, sky = (st.sky = skyFor(new Date().getHours())), R = rng(7 + W);
@@ -565,7 +690,14 @@ export function makeHero(canvas) {
     line(g, [ckx, cky], add([ckx, cky], dir(mA), 4), 1, "#ff6b4a");
     px(g, st.cx - 12, 60, 26, 2, "#081a1b");
     g.save(); g.translate(st.cx - 32, 8);
-    drawFigure(g, st.anim, st.tool, time, reduced ? 1 : null);
+    // Cada animación arranca desde su pose de reposo y se funde con la anterior durante BLEND segundos.
+    const p = poseAt(st.anim, time - st.t0, reduced ? 1 : null);
+    if (st.from && p.J && !reduced) {
+      const a = (time - st.bt) / BLEND;
+      if (a < 1) p.J = blendPose(st.from, p.J, ease(a)); else st.from = null;
+    }
+    renderPose(g, p, st.tool);
+    st.lastJ = p.J;
     g.restore();
     if (st.conf.length) {
       for (const p of st.conf) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 40 * dt; px(g, p.x, p.y, p.w, 1, p.c); }
@@ -575,7 +707,12 @@ export function makeHero(canvas) {
 
   return {
     st, layout, draw,
-    set(anim, tool) { st.anim = TPL[anim] ? anim : "idle"; st.tool = tool || "none"; },
+    set(anim, tool) {
+      anim = TPL[anim] ? anim : "idle"; tool = tool || "none";
+      if (anim === st.anim && tool === st.tool) return;
+      if (anim !== st.anim) { st.from = st.lastJ; st.bt = st.lastT; st.t0 = st.lastT; }
+      st.anim = anim; st.tool = tool;
+    },
     confetti() {
       const R = Math.random, cols = ["#ffd23f", "#ff6b4a", "#5fd4c4", "#f6f1e4"];
       for (let i = 0; i < 48; i++) st.conf.push({ x: st.cx + (R() - 0.5) * 16, y: 18, vx: (R() - 0.5) * 70, vy: -20 - R() * 40, c: cols[i % 4], w: 1 + (i % 2) });
