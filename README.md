@@ -47,7 +47,7 @@ Necesitás iOS 16.4 o posterior para las notificaciones.
 
 ## 4. Activar las notificaciones
 
-1. En la app instalada: creá tu personaje y después andá a **Perfil → Notificaciones**.
+1. En la app instalada: creá tu personaje y después andá a **Más → Perfil → Notificaciones** (**Más** está en la barra de abajo).
 2. Elegí la hora del aviso de entrenamiento y, si querés, el recordatorio diario del check-in de recuperación.
    Si usás la sección **Ayuno**, tildá también **Avisos de ayuno**: te avisa cuando se abre y se cierra tu ventana de comida
    y cuando entrás en quema de grasa (12 h de ayuno), según el horario de tu plan.
@@ -63,7 +63,7 @@ Si en Actions aparece un cartel pidiendo habilitar los workflows, tocá **I unde
 ### Cuándo hay que generar un código nuevo
 
 El código incluye tus días de entrenamiento, horarios y plan de ayuno. Si cambiás la rutina, los días, las horas o el plan de ayuno, la app te avisa en
-**Perfil → Notificaciones**: tocá **Generar código nuevo** y reemplazá el secreto `PUSH_CONFIG` (lápiz → pegar → *Update secret*).
+**Más → Perfil → Notificaciones**: tocá **Generar código nuevo** y reemplazá el secreto `PUSH_CONFIG` (lápiz → pegar → *Update secret*).
 
 También si borrás y volvés a instalar la app: la suscripción anterior deja de servir. En ese caso el workflow falla y
 GitHub te manda un mail; generá un código nuevo y reemplazá el secreto.
@@ -73,7 +73,7 @@ GitHub te manda un mail; generá un código nuevo y reemplazá el secreto.
 ## 5. Pasar tus datos desde la versión de Claude
 
 1. En la versión de Claude: **Perfil → Tus datos → Copiar copia de seguridad** (o *Descargar copia*).
-2. En la app instalada: **Perfil → Tus datos → Importar copia** y pegá el texto (o elegí el archivo).
+2. En la app instalada: **Más → Perfil → Tus datos → Importar copia** y pegá el texto (o elegí el archivo).
 
 Si todavía no creaste el personaje en la app instalada, crealo con cualquier nombre e importá: la copia reemplaza lo que sea más viejo.
 
@@ -95,7 +95,10 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
 - GitHub a veces demora las tareas programadas: el aviso puede llegar algunos minutos tarde (el script tiene dos horas de margen
   y nunca manda el mismo aviso dos veces).
 - Los avisos de ayuno que manda GitHub siguen el **horario de tu plan**. Los que salen con la app abierta (quema de grasa,
-  meta cumplida, 30 minutos antes de que cierre la ventana) siguen la hora real en la que tocaste «Dejé de comer» o «Empecé a comer».
+  meta cumplida, 30 minutos antes de que cierre la ventana) siguen la hora real en la que tocaste «Empezar ayuno» o «Terminar ayuno». Si no tocás nada, el ayuno arranca solo
+  cuando se cierra tu ventana de comida.
+- «Hoy no puedo» y «Hoy quiero entrenar» mueven la sesión solo en la app: el aviso de entrenamiento de GitHub sigue los
+  días fijos de tu rutina.
 - GitHub pausa las tareas programadas de los repositorios sin actividad durante 60 días. El workflow hace un commit vacío cada
   50 días para evitarlo. Si igual se pausa: **Actions → Avisos → Enable workflow**.
 - El temporizador de descanso suena y vibra con la app abierta; el celular no se bloquea mientras hay una sesión en curso

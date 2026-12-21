@@ -43,11 +43,11 @@ addEventListener("scroll", hideTip, { passive: true });
 
 // ---------- modal propio (alert/confirm están bloqueados) ----------
 let onCloseFn = null, opener = null;
-export function openModal({ title, body, actions = [], wide = false, onClose = null }) {
+export function openModal({ title, body, actions = [], wide = false, cls = "", onClose = null }) {
   const dlg = $("#modal");
   if (onCloseFn) { const f = onCloseFn; onCloseFn = null; try { f(); } catch (e) { console.error(e); } }
   if (!dlg.open) opener = document.activeElement;
-  dlg.className = wide ? "wide" : "";
+  dlg.className = [wide ? "wide" : "", cls].filter(Boolean).join(" ");
   const btns = actions.map(a => `<button type="button" class="btn ${a.primary ? "primary" : a.danger ? "danger" : ""}" data-act="${esc(a.act)}"${Object.entries(a.data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join("")}>${esc(a.t)}</button>`).join("");
   dlg.innerHTML = `<div class="mbox"><header class="mh"><h2 id="mtitle">${esc(title)}</h2><button type="button" class="iconbtn" data-act="modal-close" aria-label="Cerrar">×</button></header><div class="mbody">${body}</div>${btns ? `<footer class="mf">${btns}</footer>` : ""}</div>`;
   dlg.setAttribute("aria-labelledby", "mtitle");

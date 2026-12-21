@@ -68,7 +68,8 @@ const ICONS = {
   clock: ["..www..", ".wwdww.", "wwwdwww", "wwwddww", "wwwwwww", ".wwwww.", "..www.."],
   ayuno: ["aaaaaaa", ".wgggw.", "..wgw..", "...g...", "..w.w..", ".w.g.w.", "wggggg.", "aaaaaaa"],
   fuego: ["...c...", "..cc...", "..ccc.c", ".cgcccc", ".cggcc.", "ccgggcc", "ccgwgcc", ".cgggc."],
-  gota: ["...a...", "..aaa..", ".aaaaa.", "aawaaaa", "aawaaaa", ".aaaaa.", "..aaa.."]
+  gota: ["...a...", "..aaa..", ".aaaaa.", "aawaaaa", "aawaaaa", ".aaaaa.", "..aaa.."],
+  mas: ["aaaa.gggg", "aaaa.gggg", "aaaa.gggg", "aaaa.gggg", ".........", "cccc.wwww", "cccc.wwww", "cccc.wwww", "cccc.wwww"]
 };
 const iconCache = {};
 export function iconURL(name, scale = 3) {
@@ -446,34 +447,84 @@ export function mountFigure(canvas, name, tool, ctl = {}) {
 
 // ---------- llama del ayuno (crece con la fase) ----------
 // level(): 0 (recién empieza) a 4 (ayuno prolongado). Cambia de tamaño con suavidad, nunca de golpe.
+const FLAME = ["#a82b30", "#ff6b4a", "#ffd23f", "#fff1c9"];
+// Llama de 32×32 con esquina en (ox, oy). cur: intensidad de 0 (brasa) a 4 (fuego grande).
+function drawFlame(g, ox, oy, cur, t) {
+  px(g, ox + 6, oy + 28, 20, 3, "#061718"); px(g, ox + 8, oy + 27, 16, 1, "#3d4856");
+  const s = 0.45 + cur * 0.14; // escala de la llama
+  for (let y = 0; y < 26; y++) {
+    const v = y / 26; // 0 abajo, 1 arriba
+    const wob = reduced ? 0 : Math.sin(t * 7 + y * 0.55) * (0.6 + v * 1.4) + Math.sin(t * 3.3 + y * 0.2) * 0.5;
+    const half = (1 - v) ** 0.8 * 9.5 * s * (v < 0.15 ? 0.75 + v * 1.6 : 1);
+    if (half < 0.6 || v > 0.45 + s * 0.55) continue;
+    const cx = ox + 16 + wob * v, yy = oy + 27 - y;
+    for (let k = 0; k < 4; k++) { // de afuera (rojo oscuro) hacia adentro (casi blanco)
+      const hw = half * (1 - k * 0.24) - (k ? v * k * 0.8 : 0);
+      if (hw < 0.5) continue;
+      px(g, Math.round(cx - hw), yy, Math.max(1, Math.round(hw * 2)), 1, FLAME[k]);
+    }
+  }
+  if (!reduced && cur > 1.5) for (let i = 0; i < Math.round(cur); i++) { // chispas
+    const p = ((t * 0.9 + i * 0.37) % 1), x = ox + 16 + Math.sin(i * 2.1 + t * 2) * 6, y = oy + 24 - p * 22;
+    if (p < 0.85) px(g, x, y, 1, 1, i % 2 ? "#ffd23f" : "#ff9a7e");
+  }
+}
 export function mountFlame(canvas, level) {
   const W = 32, H = 32;
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext("2d");
   let cur = null;
-  const COLS = ["#a82b30", "#ff6b4a", "#ffd23f", "#fff1c9"];
   return animate(canvas, t => {
     const target = Math.max(0, Math.min(4, level()));
     cur = cur == null ? target : cur + (target - cur) * 0.08;
     g.clearRect(0, 0, W, H);
-    px(g, 6, 28, 20, 3, "#061718"); px(g, 8, 27, 16, 1, "#3d4856");
-    const s = 0.45 + cur * 0.14; // escala de la llama
-    for (let y = 0; y < 26; y++) {
-      const v = y / 26; // 0 abajo, 1 arriba
-      const wob = reduced ? 0 : Math.sin(t * 7 + y * 0.55) * (0.6 + v * 1.4) + Math.sin(t * 3.3 + y * 0.2) * 0.5;
-      const half = (1 - v) ** 0.8 * 9.5 * s * (v < 0.15 ? 0.75 + v * 1.6 : 1);
-      if (half < 0.6 || v > 0.45 + s * 0.55) continue;
-      const cx = 16 + wob * v, yy = 27 - y;
-      for (let k = 0; k < 4; k++) { // de afuera (rojo oscuro) hacia adentro (casi blanco)
-        const hw = half * (1 - k * 0.24) - (k ? v * k * 0.8 : 0);
-        if (hw < 0.5) continue;
-        px(g, Math.round(cx - hw), yy, Math.max(1, Math.round(hw * 2)), 1, COLS[k]);
-      }
+    drawFlame(g, 0, 0, cur, t);
+  });
+}
+
+// Reloj de 24 horas (00 arriba, 06 a la derecha, 12 abajo, 18 a la izquierda) con la llama en el centro.
+// state() devuelve { key, ring(m) → color del minuto m del día (0 a 1439), now: minuto actual, level, marks: [{ m, c }] }.
+// El anillo se vuelve a pintar solo cuando cambia key.
+export function mountDial(canvas, state) {
+  const S = 64, C = 32, RO = 29.5, RI = 23.5, TAU = Math.PI * 2;
+  canvas.width = S; canvas.height = S;
+  const g = canvas.getContext("2d");
+  const ring = document.createElement("canvas");
+  ring.width = S; ring.height = S;
+  const rg = ring.getContext("2d");
+  const cells = [];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = x + 0.5 - C, dy = y + 0.5 - C, r = Math.hypot(dx, dy);
+    if (r > RO + 1 || r < RI - 1) continue;
+    const a = (Math.atan2(dx, -dy) + TAU) % TAU;
+    cells.push({ x, y, edge: r > RO || r < RI, m: Math.min(1439, Math.floor((a / TAU) * 1440)) });
+  }
+  const at = (m, r) => [C + Math.sin((m / 1440) * TAU) * r, C - Math.cos((m / 1440) * TAU) * r];
+  function paint(st) {
+    rg.clearRect(0, 0, S, S);
+    disc(rg, C, C, RI - 1, "#0b2526");
+    for (const c of cells) { rg.fillStyle = c.edge ? "#061718" : st.ring(c.m) || "#1d4644"; rg.fillRect(c.x, c.y, 1, 1); }
+    // horas 00, 06, 12 y 18 por fuera del anillo
+    for (const [m, col] of [[0, "#a9c8c2"], [360, "#5d8a85"], [720, "#ffd23f"], [1080, "#5d8a85"]]) {
+      for (let r = RO + 1.2; r <= RO + 2.4; r += 0.6) { const [x, y] = at(m, r); rg.fillStyle = col; rg.fillRect(Math.floor(x), Math.floor(y), 1, 1); }
     }
-    if (!reduced && cur > 1.5) for (let i = 0; i < Math.round(cur); i++) { // chispas
-      const p = ((t * 0.9 + i * 0.37) % 1), x = 16 + Math.sin(i * 2.1 + t * 2) * 6, y = 24 - p * 22;
-      if (p < 0.85) px(g, x, y, 1, 1, i % 2 ? "#ffd23f" : "#ff9a7e");
-    }
+    // marcas (última comida, meta, cierre de la ventana) cruzando el anillo
+    for (const mk of st.marks || []) for (let r = RI - 0.5; r <= RO + 0.5; r += 0.5) { const [x, y] = at(mk.m, r); rg.fillStyle = mk.c; rg.fillRect(Math.floor(x), Math.floor(y), 1, 1); }
+  }
+  let key = null, cur = null;
+  return animate(canvas, t => {
+    const st = state();
+    if (!st) return;
+    if (st.key !== key) { key = st.key; paint(st); }
+    const target = Math.max(0, Math.min(4, st.level || 0));
+    cur = cur == null ? target : cur + (target - cur) * 0.08;
+    g.clearRect(0, 0, S, S);
+    g.drawImage(ring, 0, 0);
+    drawFlame(g, 16, 13, cur, t);
+    // ahora: perilla que late
+    const [nx, ny] = at(st.now, (RO + RI) / 2), x = Math.round(nx - 0.5), y = Math.round(ny - 0.5), big = reduced || Math.floor(t * 2) % 2 === 0;
+    px(g, x - 2, y - 2, 5, 5, "#061718");
+    px(g, x - 1, y - 1, 3, 3, big ? "#f6f1e4" : "#ffd23f");
   });
 }
 

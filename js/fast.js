@@ -66,17 +66,27 @@ export function burned(h, cfg, profile) {
 }
 
 // ---------- estado actual ----------
+// El ciclo fluye solo: cuando se cierra la ventana de comida y no avisaste nada, el ayuno arranca
+// desde el cierre (auto). Si pasaron más de MAX_H horas desde el cierre, damos el ciclo por perdido.
+// cycle identifica la vuelta (ventana + su ayuno) para no repetir avisos al pasar de una a otro.
+function fastSt(cfg, start, goal, now, extra) {
+  const h = Math.max(0, (now - start) / HOUR), goalAt = start + goal * HOUR;
+  return { mode: "fast", cfg, start, h, goal, pct: Math.min(1, h / goal), left: Math.max(0, goal - h), done: h >= goal, pi: phaseIdx(h), goalAt, burnAt: start + BURN_H * HOUR, winEnd: goalAt + Math.max(1, 24 - goal) * HOUR, ...extra };
+}
 export function status(f, now = Date.now()) {
   const cfg = f?.cfg || defCfg(), c = f?.cur;
   if (!c) return { mode: "idle", cfg };
-  const h = Math.max(0, (now - c.start) / HOUR);
-  if (c.k === "fast") {
-    const goal = c.goal || cfg.hours;
-    return { mode: "fast", cfg, start: c.start, h, goal, pct: Math.min(1, h / goal), left: Math.max(0, goal - h), done: h >= goal, pi: phaseIdx(h), goalAt: c.start + goal * HOUR, burnAt: c.start + BURN_H * HOUR };
+  if (c.k === "fast") return fastSt(cfg, c.start, c.goal || cfg.hours, now, { cycle: c.cyc || "fast:" + c.start, water: c.water || 0 });
+  const win = c.win || windowH(cfg) || 1, closeAt = c.start + win * HOUR;
+  if (now >= closeAt) {
+    if (now - closeAt > MAX_H * HOUR) return { mode: "idle", cfg, stale: true };
+    return fastSt(cfg, closeAt, cfg.hours, now, { auto: true, cycle: "eat:" + c.start, eatStart: c.start, water: 0 });
   }
-  const win = c.win || windowH(cfg) || 1;
-  return { mode: "eat", cfg, start: c.start, h, win, pct: Math.min(1, h / win), left: Math.max(0, win - h), over: h >= win, closeAt: c.start + win * HOUR };
+  const h = Math.max(0, (now - c.start) / HOUR);
+  return { mode: "eat", cfg, start: c.start, h, win, pct: Math.min(1, h / win), left: Math.max(0, win - h), closeAt, nextGoalAt: closeAt + cfg.hours * HOUR, cycle: "eat:" + c.start };
 }
+// El ayuno en curso tal como hay que guardarlo (un ayuno automático pasa a ser uno de verdad).
+export const realCur = (f, st) => (st.auto ? { k: "fast", start: st.start, goal: st.goal, water: 0, cyc: st.cycle } : f.cur);
 
 // ---------- historial ----------
 export const fastHours = x => Math.max(0, (x.end - x.start) / HOUR);
@@ -106,6 +116,13 @@ export function schedule(cfg) {
   if (!cfg) return null;
   const open = cfg.open ?? 720, close = (open + windowH(cfg) * 60) % 1440;
   return { h: cfg.hours, win: windowH(cfg), open, close, burn: cfg.hours > BURN_H ? (close + BURN_H * 60) % 1440 : null };
+}
+
+// ---------- datos del cuerpo ----------
+// Sexo, edad, altura y peso viven en el perfil; sin perfil, en la configuración del ayuno.
+export function withBody(cfg, profile) {
+  if (!profile) return cfg;
+  return { ...cfg, sex: profile.sex || cfg?.sex || "", age: profile.age ?? cfg?.age ?? null, height: profile.height ?? cfg?.height ?? null, weight: profile.bw ?? cfg?.weight ?? null };
 }
 
 // ---------- seguridad ----------
