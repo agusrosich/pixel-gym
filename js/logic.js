@@ -207,10 +207,12 @@ export function isStalled(hist) {
   return Math.max(...vals.slice(-3)) <= Math.max(...vals.slice(0, -3)) * 1.005;
 }
 
+export const KG_STEP = 5;
+
 export function recommend(exId, t, ctx = {}) {
   const e = EX[exId] || { inc: 2.5, tool: "none", m: [], st: [], unit: "reps" };
   const hist = ctx.hist || [], last = hist[hist.length - 1];
-  const step = e.tool === "db" ? 1 : e.tool === "kb" ? 2 : 2.5;
+  const step = KG_STEP; // todos los pesos sugeridos terminan en 0 o 5
   const rnd = w => Math.max(0, Math.round(w / step) * step);
   const sec = e.unit === "s", u = sec ? "s" : "reps";
   const out = { w: null, reps: t.lo, sets: t.sets, rir: t.rir, rest: t.rest, status: "new", why: "", notes: [], last: last || null };
@@ -236,18 +238,20 @@ export function recommend(exId, t, ctx = {}) {
         Object.assign(out, { w, reps: t.lo, status: w > topW ? "up" : w < topW ? "down" : "keep", why: `Cambió el rango a ${t.lo}-${t.hi}: carga calculada con tu 1RM estimado (${fkg(Math.round(best))}).` });
       } else if (miss || hard) {
         let w = rnd(topW * 0.95);
-        if (w >= topW) w = Math.max(0, topW - step);
+        if (w >= topW) w = Math.max(0, Math.ceil(topW / step) * step - step);
         Object.assign(out, { w, reps: t.lo, status: "down", why: miss ? `La última vez no llegaste a ${t.lo} reps: bajá a ${fkg(w)} y consolidá.` : `La última vez quedaste sin reservas: bajá a ${fkg(w)} para entrenar con RIR ${t.rir}.` });
       } else if (allTop) {
-        const w = rnd(topW + (e.inc || step) * (easy ? 2 : 1));
+        const w = rnd(topW + Math.max(step, e.inc || 0) * (easy ? 2 : 1));
         Object.assign(out, { w, reps: t.lo, status: "up", why: `Completaste ${t.hi} reps en todas las series${easy ? " con margen" : ""}: subí a ${fkg(w)}.` });
       } else {
         const r = clamp(minR + 1, t.lo, t.hi);
-        Object.assign(out, { w: topW, reps: r, status: "keep", why: `Mantené ${fkg(topW)} y buscá ${r} reps o más en cada serie hasta llegar a ${t.hi}.` });
+        const w = Math.max(step, Math.ceil(topW / step - 0.5) * step); // si quedó en el medio (ej. 22,5), redondea para abajo
+        Object.assign(out, { w, reps: r, status: "keep", why: `Mantené ${fkg(w)} y buscá ${r} reps o más en cada serie hasta llegar a ${t.hi}.` });
         if (easy) out.notes.push("Te sobraron reservas: acercate más al RIR objetivo.");
       }
     } else if (allTop && e.inc > 0 && !sec) {
-      Object.assign(out, { w: e.inc, reps: t.lo, status: "up", why: `Llegaste a ${t.hi} reps en todas las series: sumá ${fkg(e.inc)} de lastre.` });
+      const w = Math.max(step, rnd(e.inc));
+      Object.assign(out, { w, reps: t.lo, status: "up", why: `Llegaste a ${t.hi} reps en todas las series: sumá ${fkg(w)} de lastre.` });
     } else if (allTop) {
       Object.assign(out, { w: 0, reps: t.hi, status: "up", why: sec ? `Sostuviste ${t.hi} s en todas: probá una variante más difícil.` : "Dominás el rango: hacé la bajada más lenta, una pausa abajo o una variante más difícil." });
     } else if (miss) {
@@ -258,9 +262,9 @@ export function recommend(exId, t, ctx = {}) {
     }
   }
   if (t.load && t.load < 1) {
-    if (out.w > 0) out.w = rnd(out.w * t.load);
+    if (out.w > 0) out.w = Math.max(step, Math.floor((out.w * t.load) / step) * step);
     out.status = "deload";
-    out.why = `Semana de descarga: ${t.sets} ${t.sets === 1 ? "serie" : "series"} con un 10% menos de carga para recuperar.`;
+    out.why = `Semana de descarga: ${t.sets} ${t.sets === 1 ? "serie" : "series"} con menos carga para recuperar.`;
   }
   if (ctx.ready != null && ctx.ready < 50) {
     out.sets = Math.max(1, out.sets - 1);
@@ -493,7 +497,7 @@ export function demoData() {
       const s = { id: "demo-" + date + "-" + di, date, dayId: day.id, name: day.n, status: "done", start: st0.getTime(), week: { i: wi.i, W: wi.W, name: wi.name, deload: wi.deload }, ex: [] };
       for (const it of day.items) {
         const tg = applyWeek(it, wi, di), e = EX[it.ex], sets = [];
-        const step = e.tool === "db" ? 1 : e.tool === "kb" ? 2 : 2.5;
+        const step = KG_STEP;
         const r0 = clamp(Math.round(tg.lo + R() * (tg.hi - tg.lo)), 1, 40);
         const rir0 = clamp(Math.round(tg.rir + (R() - 0.5) * 1.6), 0, 4);
         const one = (BASE1RM[it.ex] || 40) * (1 + 0.0026 * dt) * (0.985 + R() * 0.03);
