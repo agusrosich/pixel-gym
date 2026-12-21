@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pixel Gym</title>
+<meta name="description" content="Pixel Gym: app de entrenamiento de fuerza con estética pixel art animada. Perfil, rutina con periodización, registro de series, biblioteca de ejercicios, progresión, recuperación y estadísticas.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#061718">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pixel Gym">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#main" data-act="skip">Saltar al contenido</a>
+<header class="topbar">
+  <img id="logo" alt="" width="22" height="22">
+  <span class="brand">Pixel Gym</span>
+  <button type="button" id="status" class="status load" data-act="status-info"><span>Cargando…</span></button>
+</header>
+<div id="hero"><canvas id="scene" aria-hidden="true"></canvas><p id="bubble" aria-hidden="true"></p></div>
+<section id="hud" aria-label="Tu personaje"></section>
+<nav id="nav" class="tabs" aria-label="Secciones"></nav>
+<main id="main" tabindex="-1">
+  <section class="panel loading"><p class="big">Cargando tu partida…</p></section>
+</main>
+<footer class="foot"><p>Pixel Gym es una guía de entrenamiento: no reemplaza la consulta con profesionales de la salud o del deporte.</p></footer>
+<div id="timer" role="region" aria-label="Temporizador de descanso" hidden>
+  <div class="tl"><span id="t-label">Descanso</span><span id="t-time" role="timer">0:00</span></div>
+  <div class="tbar"><span id="t-fill"></span></div>
+  <div class="tb">
+    <button type="button" class="btn sm" data-act="t-minus" aria-label="Restar 15 segundos">−15 s</button>
+    <button type="button" class="btn sm" data-act="t-plus" aria-label="Sumar 15 segundos">+15 s</button>
+    <button type="button" class="btn sm" id="t-sound" data-act="t-sound">Sonido: sí</button>
+    <button type="button" class="btn sm primary" data-act="t-skip">Saltar</button>
+  </div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="modal" aria-labelledby="mtitle"></dialog>
+<div id="sr" aria-live="assertive"></div>
+<noscript><p style="padding:16px">Pixel Gym necesita JavaScript activado.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

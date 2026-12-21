@@ -1,0 +1,4 @@
+node_modules/
+.avisos/
+.DS_Store
+*.zip

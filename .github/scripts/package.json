@@ -1,0 +1,9 @@
+{
+  "name": "pixel-gym-avisos",
+  "private": true,
+  "type": "module",
+  "description": "Manda las notificaciones push de Pixel Gym desde GitHub Actions.",
+  "dependencies": {
+    "web-push": "^4.0.0"
+  }
+}

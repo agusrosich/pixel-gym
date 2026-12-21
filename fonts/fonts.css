@@ -1,0 +1,4 @@
+/* Fuentes servidas desde el propio sitio (funcionan sin conexión).
+   Pixelify Sans y Press Start 2P: SIL Open Font License 1.1 (ver fonts/LICENSE.txt). */
+@font-face{font-family:'Pixelify Sans';font-style:normal;font-weight:400 700;font-display:swap;src:url(pixelify-sans.woff2) format('woff2')}
+@font-face{font-family:'Press Start 2P';font-style:normal;font-weight:400;font-display:swap;src:url(press-start-2p.woff2) format('woff2')}

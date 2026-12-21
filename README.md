@@ -1,0 +1,109 @@
+# Pixel Gym
+
+App de entrenamiento de fuerza con estética pixel art animada: perfil, rutina con periodización, registro de series (peso, reps, RPE, RIR y descansos), biblioteca de ejercicios, progresión, recuperación y estadísticas.
+
+Se instala en el iPhone desde Safari (sin App Store) y manda **notificaciones push** los días de entrenamiento, usando GitHub Pages para la página y GitHub Actions para los avisos. Todo gratis.
+
+- Los datos quedan **solo en tu celular**, dentro de la app. No se suben a ningún lado.
+- Funciona sin conexión una vez instalada.
+
+---
+
+## 1. Crear el repositorio
+
+1. En GitHub: **New repository** → nombre `pixel-gym` → **Public** → **Create repository**.
+   (Tiene que ser público para que GitHub Pages y Actions sean gratis.)
+2. Tocá **uploading an existing file** y arrastrá **todo el contenido** de esta carpeta (no la carpeta en sí).
+   - Ojo: la carpeta `.github` y el archivo `.nojekyll` están ocultos.
+     En Mac, en el Finder apretá **Cmd + Shift + .** para verlos. En Windows: Explorador → Ver → Mostrar → Elementos ocultos.
+   - Si la carpeta `.github` no se sube al arrastrar, creá los archivos a mano con **Add file → Create new file**, escribiendo la ruta completa
+     (por ejemplo `.github/workflows/avisos.yml`) y pegando el contenido. Son cuatro: `.github/workflows/avisos.yml`,
+     `.github/scripts/avisos.mjs`, `.github/scripts/package.json` y `.github/scripts/package-lock.json`.
+3. **Commit changes**.
+
+Con Git, desde esta carpeta:
+
+```bash
+git init -b main
+git add .
+git commit -m "Pixel Gym"
+git remote add origin https://github.com/TU-USUARIO/pixel-gym.git
+git push -u origin main
+```
+
+## 2. Publicar la página
+
+1. En el repositorio: **Settings → Pages**.
+2. En *Build and deployment*: **Source: Deploy from a branch**, **Branch: main**, carpeta **/(root)** → **Save**.
+3. En uno o dos minutos la app queda en `https://TU-USUARIO.github.io/pixel-gym/`.
+
+## 3. Instalarla en el iPhone
+
+1. Abrí esa dirección en **Safari** (tiene que ser Safari).
+2. Tocá **Compartir** (el cuadrado con la flecha) → **Agregar a pantalla de inicio** (si no aparece, tocá **Ver más**) → **Agregar**.
+3. Abrí **Pixel Gym desde el ícono**. Usala siempre desde ahí: la app instalada guarda sus datos aparte de Safari.
+
+Necesitás iOS 16.4 o posterior para las notificaciones.
+
+## 4. Activar las notificaciones
+
+1. En la app instalada: creá tu personaje y después andá a **Perfil → Notificaciones**.
+2. Elegí la hora del aviso de entrenamiento y, si querés, el recordatorio diario del check-in de recuperación.
+3. Tocá **Activar avisos** y aceptá el permiso. Aparece tu **código de avisos**: tocá **Copiar código**.
+4. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**.
+   - Name: `PUSH_CONFIG`
+   - Secret: pegá el código → **Add secret**.
+5. Probalo: pestaña **Actions** → **Avisos** → **Run workflow** → dejá tildado *Mandar un aviso de prueba ahora* → **Run workflow**.
+   En menos de un minuto te tiene que llegar una notificación.
+
+Si en Actions aparece un cartel pidiendo habilitar los workflows, tocá **I understand my workflows, go ahead and enable them**.
+
+### Cuándo hay que generar un código nuevo
+
+El código incluye tus días de entrenamiento y horarios. Si cambiás la rutina, los días o las horas, la app te avisa en
+**Perfil → Notificaciones**: tocá **Generar código nuevo** y reemplazá el secreto `PUSH_CONFIG` (lápiz → pegar → *Update secret*).
+
+También si borrás y volvés a instalar la app: la suscripción anterior deja de servir. En ese caso el workflow falla y
+GitHub te manda un mail; generá un código nuevo y reemplazá el secreto.
+
+**No compartas el código**: con él se te pueden mandar notificaciones. Por eso va como secreto y no en un archivo del repositorio.
+
+## 5. Pasar tus datos desde la versión de Claude
+
+1. En la versión de Claude: **Perfil → Tus datos → Copiar copia de seguridad** (o *Descargar copia*).
+2. En la app instalada: **Perfil → Tus datos → Importar copia** y pegá el texto (o elegí el archivo).
+
+Si todavía no creaste el personaje en la app instalada, crealo con cualquier nombre e importá: la copia reemplaza lo que sea más viejo.
+
+---
+
+## Cómo funciona
+
+| Pieza | Qué hace |
+|---|---|
+| `index.html`, `app.css`, `js/` | La app. Guarda los datos en el celular (localStorage). |
+| `manifest.webmanifest`, `icons/` | Nombre, ícono y modo pantalla completa al instalarla. |
+| `sw.js` | Service worker: guarda la app para usarla sin conexión y muestra las notificaciones. |
+| `js/push.js` | Pide permiso, crea las claves y la suscripción, y arma el código de avisos. |
+| `.github/workflows/avisos.yml` | Corre cada media hora en GitHub Actions. |
+| `.github/scripts/avisos.mjs` | Mira la hora en tu zona horaria y, si toca, manda el aviso con la librería `web-push`. |
+
+- Las claves de las notificaciones se generan en tu celular: no hay ningún servidor de terceros.
+- GitHub a veces demora las tareas programadas: el aviso puede llegar algunos minutos tarde (el script tiene dos horas de margen
+  y nunca manda el mismo aviso dos veces).
+- GitHub pausa las tareas programadas de los repositorios sin actividad durante 60 días. El workflow hace un commit vacío cada
+  50 días para evitarlo. Si igual se pausa: **Actions → Avisos → Enable workflow**.
+- El temporizador de descanso suena y vibra con la app abierta; el celular no se bloquea mientras hay una sesión en curso
+  (si el sistema lo permite).
+
+## Actualizar la app
+
+Si cambiás archivos de la app, subí el número de `VERSION` en `sw.js` (por ejemplo `pixelgym-v2`).
+El celular descarga la versión nueva y la aplica la próxima vez que abras la app.
+
+## Licencias
+
+- Fuentes **Pixelify Sans** y **Press Start 2P**: SIL Open Font License 1.1 (ver `fonts/LICENSE.txt`).
+- Librería `web-push` (solo en GitHub Actions): licencia MPL-2.0.
+
+Pixel Gym es una guía de entrenamiento: no reemplaza la consulta con profesionales de la salud o del deporte.
