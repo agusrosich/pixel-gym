@@ -151,6 +151,15 @@ export const TPL = {
   flex: { f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32], t: 0, w: [37, 13], a: [30, 50] }], ep: [1, 0.3], sides: { arm: 1 }, tempo: [0.5, 0.7, 0.9, 0.8], dur: 2.8 },
   cheer: { f: [{ h: [30, 32], t: 0, w: [35, 9], a: [30, 50] }, { h: [30, 29], t: 0, w: [36, 6], a: [30, 47] }], ep: [1, 0.3], dur: 0.7 },
   box: { f: [{ h: [29, 34], t: 8, w: [13.5, -2.5], w2: [4, -3], a: [36, 50], a2: [23, 50] }, { h: [30.5, 34], t: 15, w: [5, -4], w2: [13, -2], a: [36, 50], a2: [23, 50] }], hr: 1, ep: [-0.4, 1], ep2: [-0.4, 1], eq: ["bag", "gloves"], lab: ["Jab", "Directo"], tempo: [0.18, 0.32, 0.18, 0.32], dur: 0.9 },
+  // Cíclicas (cyc: pose en función de la fase 0..1): trote en cinta y bicicleta fija para el calentamiento.
+  run: { cyc: u => {
+    const a = 2 * Math.PI * u, foot = th => [30 + 7 * Math.cos(th), Math.sin(th) > 0 ? 49 : 49 + 6.5 * Math.sin(th)];
+    return { h: [30, 31.4 + 0.9 * Math.abs(Math.sin(a))], t: 12, a: foot(a), a2: foot(a + Math.PI), w: [1 - 4 * Math.cos(a), 8], w2: [1 + 4 * Math.cos(a), 8] };
+  }, hr: 1, ep: [-1, 0.6], ep2: [-1, 0.6], eq: ["tread"], lab: ["Trote", "Trote"], dur: 0.72 },
+  bike: { cyc: u => {
+    const a = 2 * Math.PI * u, C = [32, 43.5], r = 4.5;
+    return { h: [25, 33], t: 28, w: [40, 27], w2: [39, 27.5], a: [C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)], a2: [C[0] - r * Math.cos(a), C[1] - r * Math.sin(a)], ft: 100, ft2: 100 };
+  }, kp: [1, -0.6], kp2: [1, -0.6], ep: [-1, 0.2], ep2: [-1, 0.2], eq: ["bike"], lab: ["Pedaleo", "Pedaleo"], dur: 1 },
   guard: { f: [{ h: [29, 34], t: 8, w: [5, -4], w2: [3, -3], a: [36, 50], a2: [23, 50] }, { h: [29, 35], t: 9, w: [5, -3.4], w2: [3, -2.4], a: [36, 50], a2: [23, 50] }], hr: 1, ep: [-0.4, 1], ep2: [-0.4, 1], eq: ["bag", "gloves"], dur: 1.6 },
   squat: { f: [{ h: [30, 32], t: 0, w: [-2, 0], a: [30, 50] }, { h: [22, 42], t: 45, w: [-2, 0], a: [30, 50] }], hr: 1, ep: [0, 1], eq: ["plateBack"], lab: ["Bajada", "Subida"], dur: 2.6 },
   goblet: { f: [{ h: [30, 32], t: 0, w: [4, 4], a: [30, 50] }, { h: [23, 43], t: 25, w: [4, 4], a: [30, 50] }], hr: 1, ep: [0.3, 1], eq: ["tool"], lab: ["Bajada", "Subida"], dur: 2.6 },
@@ -195,7 +204,14 @@ export const TPL = {
   cableFly: { view: "front", f: [{ c: [32, 32], w: [17, 15], a: [5, 50] }, { c: [32, 32], w: [3, 27], a: [5, 50] }], eq: ["cables"], lab: ["Cierre", "Apertura"], dur: 2.6 }
 };
 
+Object.assign(TPL, {
+  shadow: { ...TPL.box, eq: ["gloves"] }, guardShadow: { ...TPL.guard, eq: ["gloves"] },
+  spar: { ...TPL.box, eq: ["partner", "gloves"] }, guardSpar: { ...TPL.guard, eq: ["partner", "gloves"] },
+  guardBare: { ...TPL.guard, eq: [] }
+});
+
 function pose(tpl, ph) {
+  if (tpl.cyc) return tpl.cyc(ph);
   const A = tpl.f[0], B = tpl.f[1], k = {};
   for (const key in A) {
     const a = A[key], b = B[key] ?? a;
@@ -223,6 +239,7 @@ function tempoOf(tpl) {
 // Devuelve la fase (0 = fotograma A, 1 = fotograma B) y la etiqueta del tramo para un instante dado.
 function phaseAt(tpl, time) {
   const dur = tpl.dur || 2.4, u = (((time % dur) + dur) % dur) / dur, lab = tpl.lab || ["", ""];
+  if (tpl.cyc) return { ph: u, lab: u < 0.5 ? lab[0] : lab[1] };
   const tp = tempoOf(tpl);
   if (!tp) { const s = Math.sin(2 * Math.PI * u); return { ph: 0.5 - 0.5 * Math.cos(2 * Math.PI * u), lab: s >= 0 ? lab[0] : lab[1] }; }
   const [a, b, c] = tp;
@@ -276,6 +293,35 @@ const EQD = {
     line(g, [50, 0], [x + 3.5, 7], 1, P.frame);
     rectO(g, x, 7, 8, 30, "#b3343c"); px(g, x + 1, 8, 2, 28, "#d9555c"); px(g, x + 6, 8, 2, 28, "#7e2129");
     px(g, x, 13, 8, 1, P.out); px(g, x, 30, 8, 1, P.out);
+  } },
+  // Cinta de correr: banda que corre hacia atrás, parante y baranda.
+  tread: { back: 1, f(g) {
+    const off = reduced ? 0 : Math.floor((performance.now() / 60) % 6);
+    rectO(g, 12, 50, 40, 2, "#1d2a33");
+    for (let x = 12 + (5 - off); x < 52; x += 6) px(g, x, 50, 2, 1, "#3d4856");
+    line(g, [49, 50], [53, 28], 3, P.out); line(g, [49, 50], [53, 28], 1, P.frame);
+    rectO(g, 44, 28, 10, 2, P.frame); rectO(g, 51, 24, 6, 4, "#2c3c47"); px(g, 52, 25, 3, 1, "#5fd4c4");
+  } },
+  // Bicicleta fija: asiento, cuadro, volante de inercia y bielas que siguen a los pies.
+  bike: { back: 1, f(g, J) {
+    const C = [32, 43.5];
+    line(g, [J.hip[0] + 1, J.hip[1] + 3], [29, 50], 3, P.out); line(g, [J.hip[0] + 1, J.hip[1] + 3], [29, 50], 1, P.frame);
+    line(g, C, [39, 27], 3, P.out); line(g, C, [39, 27], 1, P.frame);
+    rectO(g, 16, 50, 32, 2, P.frame);
+    disc(g, 41, 44, 5.5, P.out); disc(g, 41, 44, 4.5, "#3d4856"); disc(g, 41, 44, 1.5, P.hub);
+    rectO(g, J.hip[0] - 4, J.hip[1] + 2, 8, 2, P.pad); rectO(g, 37, 26, 6, 2, P.pad);
+    for (const a of [J.ank, J.ank2]) line(g, C, a, 1, P.frame);
+    disc(g, C[0], C[1], 1.6, P.out);
+  } },
+  // Compañero de sparring: la misma figura espejada, con remera azul y guantes azules; retrocede al recibir.
+  partner: { back: 1, f(g, J) {
+    const hit = Math.max(J.hand[0], J.hand2[0]) > 42 ? 1 : 0, q = poseAt("guardBare", reduced ? 0 : performance.now() / 1000 + 0.4);
+    const keep = { sh: P.sh, sh2: P.sh2, pt: P.pt, pt2: P.pt2, hair: P.hair };
+    g.save(); g.translate(80 + hit, 0); g.scale(-1, 1);
+    Object.assign(P, { sh: "#3b6fd8", sh2: "#2a4f9e", pt: "#1d2a33", pt2: "#141d24", hair: "#120c08" });
+    renderSide(g, q.tpl, q.J, "none");
+    for (const h of [q.J.hand2, q.J.hand]) { disc(g, h[0], h[1], 2.6, P.out); disc(g, h[0], h[1], 1.8, "#3b6fd8"); }
+    Object.assign(P, keep); g.restore();
   } },
   gloves: { f(g, J) { for (const h of [J.hand2, J.hand]) { disc(g, h[0], h[1], 2.6, P.out); disc(g, h[0], h[1], 1.8, "#e23d3d"); px(g, h[0] - 1, h[1] - 1, 1, 1, "#ff8a7a"); } } },
   handle: { f(g, J) { handle(g, J.hand); } },

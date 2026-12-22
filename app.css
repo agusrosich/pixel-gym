@@ -12,6 +12,8 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* La fuente pixel dibuja mal la ligadura «fi» (Bicicleta fija salía «Aja»): sin ligaduras en ningún lado. */
+*, *::before, *::after { font-variant-ligatures: none !important; }
 body {
   margin: 0; min-height: 100vh; color: var(--ink); font: 400 17px/1.45 var(--body);
   background-color: var(--bg);
@@ -729,3 +731,30 @@ body.has-timer #toasts { bottom: calc(168px + var(--navh) + env(safe-area-inset-
 .topbar { padding-top: calc(8px + env(safe-area-inset-top)); padding-left: calc(12px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
 #toasts { bottom: calc(16px + var(--navh) + env(safe-area-inset-bottom)); }
 @media (hover: none) and (pointer: coarse) { body.typing #timer { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); } }
+.bx-pick { display: flex; align-items: center; gap: 14px; margin: 0 3px; }
+.bx-pick p { margin: 0; color: var(--mute); font-size: 15px; line-height: 1.4; }
+/* Modo tarjeta como botón (Registrar actividad) */
+button.modecard { width: calc(100% - 6px); border: 0; font: inherit; text-align: left; cursor: pointer; }
+.modecard + .modecard { margin-top: 12px; }
+.fig.mc { width: 48px; box-shadow: none; }
+.bx-own { margin: 0 3px 22px; }
+/* Calentamiento */
+.warm-row { display: flex; gap: 14px; align-items: flex-start; }
+.warm-row .fig { width: 112px; }
+.warm-row p { margin: 0 0 8px; }
+.warm-row .big { margin-bottom: 6px; }
+.warmed { display: flex; gap: 14px; align-items: flex-start; margin: 6px 0 16px; padding: 12px; background: var(--panel2); box-shadow: 0 0 0 2px var(--line); }
+.warmed h3 { margin: 0 0 4px; }
+.warmed p { margin: 0; }
+.warmed .seg { margin-bottom: 4px; }
+/* Registrar actividad */
+.alog .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.alog-top { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; }
+.alog-kc { display: grid; gap: 2px; margin: 0; }
+.alog-kc b { font: 400 22px var(--title); color: var(--gold); }
+.alog-kc span { color: var(--mute); font-size: 15px; }
+.alog input[type="time"] { min-width: 0; }
+@media (max-width: 360px) { .warm-row { flex-direction: column; } .warm-row .fig { width: 128px; } }
+.warmed > div { flex: 1; min-width: 0; }
+.warmed .fld.inline select { min-width: 0; flex: 1; }
+@media (max-width: 400px) { .warmed > .fig { display: none; } }

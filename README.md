@@ -111,6 +111,12 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
     versiones de iOS que cortan el audio de las apps instaladas desde Safari.
   - **Con tu música**: la campana se mezcla con Spotify u otra app, pero solo suena con Pixel Gym abierta (la pantalla queda
     prendida mientras corre el timer). En modo silencio puede no sonar.
+  Antes de empezar elegís qué vas a hacer (sombra, bolsa, sparring o combate): cambia la animación y las calorías.
+- Cada sesión de la rutina empieza con un **calentamiento** animado (bicicleta fija o trote, de 5 a 15 minutos) que podés
+  hacer con el timer, marcar como listo o saltear. Se elige en **Planificación**; por defecto, bici si tenés máquinas.
+- **Registrar actividad** (en Entrenamiento y en Boxeo) guarda lo que hiciste por tu cuenta: correr, caminar, bici, sombra,
+  bolsa o sparring. Las calorías salen del gasto típico de cada actividad y la intensidad (con los kilómetros, del ritmo);
+  suman XP y, si cayeron durante un ayuno, se agregan a lo que gastaste en él.
 
 ## Actualizar la app
 

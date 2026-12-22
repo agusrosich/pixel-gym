@@ -417,10 +417,10 @@ export function prevBest(sessions, exId, excludeId) {
   for (const h of history(sessions, exId, null, excludeId)) { const b = bestOf(h); e1 = Math.max(e1, b.e1); r = Math.max(r, b.reps); }
   return { e1, r };
 }
-export const XP = { set: 10, session: 50, pr: 100, check: 15, round: 25 };
+export const XP = { set: 10, session: 50, pr: 100, check: 15, round: 25, min: 2 };
 export function xpOf(data, prs) {
   let xp = 0;
-  for (const s of data.sessions) if (s.status === "done") xp += XP.session + XP.set * sessionStats(s).sets + XP.round * (s.box?.done || 0);
+  for (const s of data.sessions) if (s.status === "done") xp += XP.session + XP.set * sessionStats(s).sets + XP.round * (s.box?.done || 0) + actXP(s.act);
   return xp + XP.pr * prs.length + XP.check * data.recList.length;
 }
 const TITLES = [[18, "Leyenda"], [12, "Campeón"], [8, "Veterano"], [5, "Atleta"], [3, "Aprendiz"], [1, "Novato"]];
@@ -538,3 +538,38 @@ export function demoData() {
   for (const s of sessions) s.readiness = readiness(rm[s.date]);
   return { profile, plan, sessions, rec };
 }
+
+// ---------- actividades por tu cuenta (correr, bici, boxeo sin el timer) ----------
+// MET del Compendio de Actividades Físicas. Con la distancia, correr y caminar usan las fórmulas del ACSM
+// y la bici, la tabla por velocidad del Compendio; si no, el MET típico por la intensidad que elegiste.
+export const ACTS = [
+  { id: "correr", n: "Correr", met: 9, a: "run", km: 1 },
+  { id: "caminar", n: "Caminar", met: 4.3, a: "run", km: 1 },
+  { id: "bici", n: "Bicicleta", met: 7, a: "bike", km: 1 },
+  { id: "sombra", n: "Sombra", met: 5, a: "shadow", box: 1 },
+  { id: "bolsa", n: "Bolsa", met: 5.5, a: "box", box: 1 },
+  { id: "sparring", n: "Sparring", met: 7.8, a: "spar", box: 1 }
+];
+export const ACT_INT = [{ id: "suave", n: "Suave", f: 0.8, rpe: 3 }, { id: "media", n: "Moderada", f: 1, rpe: 5 }, { id: "fuerte", n: "Fuerte", f: 1.25, rpe: 8 }];
+export const actOf = id => ACTS.find(a => a.id === id) || ACTS[0];
+export const actIntOf = id => ACT_INT.find(x => x.id === id) || ACT_INT[1];
+export const ACT_LIM = { min: [1, 600], km: [0.1, 300] };
+// Velocidad en m/min si la distancia y el tiempo son creíbles para esa actividad.
+export function actSpeed(a) {
+  const t = actOf(a?.type), min = num(a?.min), km = num(a?.km);
+  if (!t.km || !(min > 0) || !(km > 0)) return null;
+  const v = (km * 1000) / min, [lo, hi] = t.id === "correr" ? [90, 450] : t.id === "caminar" ? [30, 160] : [100, 800];
+  return v >= lo && v <= hi ? v : null;
+}
+export function actMet(a) {
+  const t = actOf(a?.type), v = actSpeed(a);
+  if (v != null) {
+    if (t.id === "correr") return (0.2 * v + 3.5) / 3.5;
+    if (t.id === "caminar") return (0.1 * v + 3.5) / 3.5;
+    const kmh = v * 0.06;
+    return kmh < 16 ? 4 : kmh < 19 ? 6.8 : kmh < 22.5 ? 8 : kmh < 25.5 ? 10 : 12;
+  }
+  return t.met * actIntOf(a?.int).f;
+}
+export const actKcal = (a, kg) => Math.round((actMet(a) * (kg || 70) * (num(a?.min) || 0) * 1.05) / 60);
+export const actXP = a => (a ? XP.min * Math.round(clamp(num(a.min) || 0, 0, 300)) : 0);

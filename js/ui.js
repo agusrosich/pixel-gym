@@ -62,6 +62,8 @@ export function modalOpen() { return !!$("#modal")?.open; }
 export function setupModal() {
   const dlg = $("#modal");
   dlg.addEventListener("close", () => {
+    // El evento llega después: si mientras tanto se abrió otro modal (cerrar uno y abrir el de «Subiste de nivel»), no lo vaciamos.
+    if (dlg.open) return;
     if (onCloseFn) { const f = onCloseFn; onCloseFn = null; try { f(); } catch (e) { console.error(e); } }
     dlg.innerHTML = "";
     hideTip();

@@ -1,6 +1,6 @@
 // Pixel Gym: service worker (funciona sin conexión y recibe las notificaciones push).
 // Si cambiás archivos de la app, subí el número de VERSION para que los celulares se actualicen.
-const VERSION = "pixelgym-v4";
+const VERSION = "pixelgym-v5";
 const FILES = [
   "./", "index.html", "app.css", "manifest.webmanifest",
   "fonts/fonts.css", "fonts/pixelify-sans.woff2", "fonts/press-start-2p.woff2",

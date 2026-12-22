@@ -3,14 +3,16 @@
 
 export const PREP_S = 10; // cuenta para ponerte los guantes
 export const WARN_S = 10; // la tabla suena cuando faltan estos segundos del round
-// Intensidad: MET del Compendio de Actividades Físicas (boxeo con bolsa 5,5; sparring 7,8; en el ring 12,8).
+// Intensidad: MET del Compendio de Actividades Físicas (sombra ~5; bolsa 5,5; sparring 7,8; en el ring 12,8).
+// a y g: animación del personaje en el round y en guardia.
 export const INT = [
-  { id: "bolsa", n: "Bolsa o sombra", met: 5.5, rpe: 6 },
-  { id: "sparring", n: "Sparring o manoplas", met: 7.8, rpe: 7 },
-  { id: "combate", n: "Combate", met: 12.8, rpe: 9 }
+  { id: "sombra", n: "Sombra", met: 5, rpe: 5, a: "shadow", g: "guardShadow", d: "Golpeás al aire: técnica, guardia y desplazamientos. No necesitás nada." },
+  { id: "bolsa", n: "Bolsa", met: 5.5, rpe: 6, a: "box", g: "guard", d: "Combinaciones contra la bolsa pesada: potencia y resistencia." },
+  { id: "sparring", n: "Sparring", met: 7.8, rpe: 7, a: "spar", g: "guardSpar", d: "Con un compañero o con manoplas: golpeás, te defendés y te movés." },
+  { id: "combate", n: "Combate", met: 12.8, rpe: 9, a: "spar", g: "guardSpar", d: "Ritmo de pelea, a toda intensidad." }
 ];
 const REST_MET = 2; // en el descanso seguís parado y moviéndote un poco
-export const intOf = id => INT.find(x => x.id === id) || INT[0];
+export const intOf = id => INT.find(x => x.id === id) || INT[1];
 
 export const LIM = { rounds: [1, 20], round: [30, 600], rest: [0, 300] };
 // bg: los sonidos salen de una pista continua que sigue sonando con la pantalla apagada (ver trackBlob).

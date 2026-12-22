@@ -212,9 +212,10 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       const dp = dayPlan(d, st.t);
       if (bxRun && (!bxRun.fin || ui.view === "boxeo")) {
         const { ph } = bxState();
-        anim = ph.k === "round" && !bxRun.paused && !bxRun.fin ? "box" : "guard";
+        const it = BX.intOf(bxRun.cfg.int);
+        anim = ph.k === "round" && !bxRun.paused && !bxRun.fin ? it.a : it.g;
         say = bxRun.fin ? "¡Buen trabajo!" : bxRun.paused ? "En pausa" : ph.k === "prep" ? "¡Guantes puestos!" : ph.k === "round" ? `Round ${ph.i}: ¡dale!` : "Respirá y soltá los brazos";
-      } else if (ui.view === "boxeo") { anim = "guard"; say = "¿Unos rounds?"; }
+      } else if (ui.view === "boxeo") { anim = BX.intOf(bxCfg.int).g; say = "¿Unos rounds?"; }
       else if (!p && ui.view !== "ayuno") { say = "¡Hola! Creá tu personaje"; anim = "flex"; }
       else if (s && s.status === "active") {
         const ex = s.ex.find(x => x.sets.some(z => !z.done)) || s.ex[s.ex.length - 1];
@@ -239,7 +240,15 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   function cheer() { cheerUntil = Date.now() + 2800; hero?.confetti(); paintHero(); setTimeout(() => paintHero(), 2900); }
 
   // ---------- PERFIL ----------
-  const newPlan = (p, prev) => ({ ...L.generatePlan(p, prev), created: L.today() });
+  const newPlan = (p, prev) => ({ ...L.generatePlan(p, prev), ...(prev?.warm ? { warm: prev.warm } : {}), created: L.today() });
+  // Calentamiento al empezar cada sesión de la rutina: plan.warm = { k, min }. Sin elegir, bici si hay máquinas.
+  const WARM = {
+    bici: { n: "Bicicleta fija", a: "bike", d: "Pedaleá a ritmo suave, con poca resistencia: tenés que poder hablar sin agitarte. En los últimos 2 minutos subí un poco la resistencia." },
+    correr: { n: "Trote", a: "run", d: "Trotá suave en la cinta o afuera, a un ritmo que te deje conversar. En los últimos 2 minutos apurá un poco el paso." }
+  };
+  const WARM_MIN = [5, 8, 10, 12, 15];
+  const warmOf = d => { const w = d.plan?.warm; return { k: w?.k && (WARM[w.k] || w.k === "no") ? w.k : (d.profile?.equip || []).includes("maquinas") ? "bici" : "correr", min: WARM_MIN.includes(w?.min) ? w.min : 8 }; };
+  const warmLine = w => `${WARM[w.k].n} · ${w.min} min`;
   const planFrom = plan => (plan?.created && plan.created > plan.start ? plan.created : plan?.start || "0000-00-00");
   // Lo planificado para una fecha: los días fijos de la rutina más los cambios puntuales
   // («hoy no puedo», «hoy quiero entrenar»), guardados en plan.moves como { id, from, to } (to null = salteada).
@@ -411,8 +420,16 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   function routinePanel(d, plan) {
     return `<section class="panel"><div class="ph"><h2>Rutina semanal</h2><button class="btn sm" data-act="plan-regen">Regenerar rutina</button></div>
       <p class="muted">Tocá un ejercicio para ajustar series, repeticiones, RIR y descanso, cambiarlo por una alternativa o reordenarlo.</p>
+      ${warmPanel(d)}
       <div class="days">${plan.days.map(day => dayCard(day, d.profile)).join("")}</div>
       ${plan.days.length < 7 ? `<button class="btn" data-act="day-add">+ Agregar día</button>` : ""}</section>`;
+  }
+  function warmPanel(d) {
+    const w = warmOf(d);
+    return `<div class="warmed"><canvas class="fig sm" data-fig="${w.k === "no" ? "idle" : WARM[w.k].a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas>
+      <div><h3>Calentamiento</h3><p class="muted">Al empezar cada sesión, antes del primer ejercicio.</p>
+      <div class="seg" role="radiogroup" aria-label="Calentamiento">${[...Object.entries(WARM).map(([id, x]) => [id, x.n]), ["no", "Sin calentamiento"]].map(([id, n]) => radioChip("pw-k", id, n, w.k === id)).join("")}</div>
+      ${w.k === "no" ? "" : `<label class="fld inline"><span>Minutos</span><select id="pw-min">${WARM_MIN.map(m => `<option value="${m}"${m === w.min ? " selected" : ""}>${m} min</option>`).join("")}</select></label>`}</div></div>`;
   }
   function dayCard(day, p) {
     const id = esc(day.id);
@@ -484,7 +501,18 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     const e = EX[exId];
     if (!e) return [];
     const near = EXERCISES.filter(x => x.id !== exId && x.m.some(m => e.m.includes(m))).map(x => x.id);
-    return [...new Set([...e.alts, ...near])].filter(id => id !== exId && EX[id]);
+    const ids = [...new Set([...e.alts, ...near])].filter(id => id !== exId && EX[id]);
+    // Primero las que podés hacer con tu equipamiento y sin riesgo para tus limitaciones; después las del mismo
+    // músculo principal; al final las que necesitan algo que no tenés.
+    const p = ST.data().profile, score = id => { const c = L.exCheck(id, p), x = EX[id]; return (c.ok ? 0 : 4) + (c.blocked ? 2 : 0) + (e.alts.includes(id) ? 0 : 1) + (x.m[0] === e.m[0] ? 0 : 0.5); };
+    return ids.map((id, i) => ({ id, s: score(id) + i / 1000 })).sort((a, b) => a.s - b.s).map(x => x.id);
+  }
+  const planUses = (plan, exId) => (plan?.days || []).filter(day => day.items.some(it => it.ex === exId)).length;
+  // El ejercicio nuevo hereda series, reps, RIR y descanso si se mide igual (con carga, peso corporal o segundos).
+  function swapItem(oldId, newId, base, main) {
+    const a = EX[oldId], b = EX[newId];
+    if (base && a && b && a.unit === b.unit && (a.inc > 0) === (b.inc > 0)) return { ...base, ex: newId };
+    return { ...(base?.id ? { id: base.id } : {}), ex: newId, ...L.cfgFor(newId, ST.data().profile, main) };
   }
 
   // ---------- ENTRENAMIENTO ----------
@@ -505,19 +533,21 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (st.wi && !st.wi.pre) h += `<p><span class="tag${st.wi.deload ? " dl" : ""}">Semana ${st.wi.i + 1}/${st.wi.W} · ${esc(st.wi.name)}</span></p>`;
     const mv = (d.plan?.moves || []).filter(m => m.from === t || m.to === t);
     if (dp.pending.length) {
-      const day = dp.pending[0], prev = previewDay(d, day, t), pulled = mv.find(m => m.to === t && m.id === day.id);
-      h += `<p class="big">${esc(day.n)}</p>${pulled ? `<p class="muted">La adelantaste: era ${esc(dayLabel(pulled.from))}. <button class="link" data-act="tr-undo" data-day="${esc(day.id)}" data-from="${pulled.from}">Deshacer</button></p>` : ""}<ul class="prev">${prev.map(x => { const e = EX[x.ex], tg = x.target; return `<li>${fig(x.ex, "thumb sm")}<span><b>${esc(e.n)}</b><small>${tg.sets} × ${tg.lo}–${tg.hi} ${unitOf(e)}${tg.w > 0 ? " · " + esc(L.fkg(tg.w)) : ""} · ${esc(STATUS_N[tg.status])}</small></span>${statusIcon(tg.status)}</li>`; }).join("")}</ul>
+      const day = dp.pending[0], prev = previewDay(d, day, t), pulled = mv.find(m => m.to === t && m.id === day.id), w = warmOf(d);
+      const extra = dp.doneHere.filter(x => x.kind === "act" || x.kind === "box");
+      h += `<p class="big">${esc(day.n)}</p>${pulled ? `<p class="muted">La adelantaste: era ${esc(dayLabel(pulled.from))}. <button class="link" data-act="tr-undo" data-day="${esc(day.id)}" data-from="${pulled.from}">Deshacer</button></p>` : ""}${extra.length ? `<p class="muted">Hoy ya registraste: ${esc(extra.map(x => (x.kind === "box" ? boxLine(x) : actLine(x))).join("; "))}.</p>` : ""}<ul class="prev">${w.k !== "no" ? `<li class="warmli"><canvas class="fig thumb sm" data-fig="${WARM[w.k].a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas><span><b>Calentamiento</b><small>${esc(warmLine(w))}</small></span></li>` : ""}${prev.map(x => { const e = EX[x.ex], tg = x.target; return `<li>${fig(x.ex, "thumb sm")}<span><b>${esc(e.n)}</b><small>${tg.sets} × ${tg.lo}–${tg.hi} ${unitOf(e)}${tg.w > 0 ? " · " + esc(L.fkg(tg.w)) : ""} · ${esc(STATUS_N[tg.status])}</small></span>${statusIcon(tg.status)}</li>`; }).join("")}</ul>
         <div class="acts"><button class="btn primary big" data-act="start" data-day="${esc(day.id)}" data-date="${t}">Empezar entrenamiento</button><button class="btn" data-act="tr-skip" data-day="${esc(day.id)}">Hoy no puedo</button>${FREE}</div>`;
     } else if (dp.doneHere.length) {
       const s = dp.doneHere[dp.doneHere.length - 1], ss = L.sessionStats(s);
-      h += `<p class="big">¡Misión cumplida!</p><p>${s.kind === "box" ? esc(boxLine(s)) : `${esc(s.name)}: ${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}`}.</p><div class="acts">${FREE}</div>`;
+      h += `<p class="big">¡Misión cumplida!</p><p>${s.kind === "box" ? esc(boxLine(s)) : s.kind === "act" ? esc(actLine(s)) : `${esc(s.name)}: ${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}`}.</p><div class="acts">${FREE}</div>`;
     } else {
       const nx = nextPlanned(d, L.addDays(t, 1)), gone = mv.filter(m => m.from === t);
       h += `<p class="big">Día de descanso</p>${gone.map(m => { const day = d.plan.days.find(x => x.id === m.id); return day ? `<p class="moved">${m.to ? `Pasaste <b>${esc(day.n)}</b> al ${esc(L.fdate(m.to))}.` : `Salteaste <b>${esc(day.n)}</b>.`} <button class="link" data-act="tr-undo" data-day="${esc(m.id)}" data-from="${m.from}">Deshacer</button></p>` : ""; }).join("")}
         <p class="muted">${nx ? `Próxima sesión: ${esc(nx.day.n)}, ${esc(dayLabel(nx.date))}.` : "No hay sesiones planificadas."}</p>`;
       h += `<div class="acts">${d.plan?.days.length ? `<button class="btn primary big" data-act="tr-want">Hoy quiero entrenar</button>` : ""}${FREE}</div>`;
     }
-    return h + `<a class="modecard" href="#boxeo">${ic("boxeo", "ico", "", 3)}<span><b>Modo boxeo</b><small>Rounds con campana, descanso y calorías</small></span><span class="go" aria-hidden="true">›</span></a></section>`;
+    return h + `<a class="modecard" href="#boxeo">${ic("boxeo", "ico", "", 3)}<span><b>Modo boxeo</b><small>Rounds con campana, descanso y calorías</small></span><span class="go" aria-hidden="true">›</span></a>
+      <button type="button" class="modecard" data-act="act-log"><canvas class="fig mc" data-fig="run" data-tool="none" width="64" height="56" aria-hidden="true"></canvas><span><b>Registrar actividad</b><small>¿Saliste a correr, en bici o boxeaste por tu cuenta?</small></span><span class="go" aria-hidden="true">›</span></button></section>`;
   }
   // "mañana (mar 22 dic)", "el jue 24 dic"; toDay: "a mañana (mar 22 dic)", "al jue 24 dic".
   const dayLabel = date => { const t = L.today(); return date === L.addDays(t, 1) ? `mañana (${L.fdate(date)})` : date === L.addDays(t, -1) ? `ayer (${L.fdate(date)})` : "el " + L.fdate(date); };
@@ -550,6 +580,12 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       <div class="hbody"><p>${esc(BX.intOf(b.int).n)} · rounds de ${esc(BX.mmss(b.round || 0))} · descanso ${esc(b.rest ? BX.mmss(b.rest) : "sin descanso")}</p>
       <div class="row wrap"><button class="btn sm ghost" data-act="sess-del" data-id="${id}">Borrar</button></div></div></details></li>`;
     }
+    if (s.kind === "act") {
+      const a = s.act || {}, more = [`Intensidad ${L.actIntOf(a.int).n.toLowerCase()}`, actPace(a)].filter(Boolean).join(" · ");
+      return `<li><details id="h-${id}" data-hist="${id}"${ui.histOpen === s.id ? " open" : ""}><summary><span class="hd">${esc(L.fdate(s.date))}</span><b>${esc(L.actOf(a.type).n)}</b><span class="hm">${esc(actMeta(a))}</span></summary>
+      <div class="hbody"><p>${esc(more)}. Registrada por vos.</p>
+      <div class="row wrap"><button class="btn sm ghost" data-act="sess-del" data-id="${id}">Borrar</button></div></div></details></li>`;
+    }
     const lines = (s.ex || []).map(ex => { const e = EX[ex.ex], ds = L.doneSets(ex); return ds.length ? `<li><b>${esc(e?.n || ex.ex)}</b>: ${esc(L.lastStr({ sets: ds }, e?.unit))}</li>` : ""; }).join("");
     return `<li><details id="h-${id}" data-hist="${id}"${ui.histOpen === s.id ? " open" : ""}><summary><span class="hd">${esc(L.fdate(s.date))}</span><b>${esc(s.name)}</b><span class="hm">${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}</span>${nPR ? `<span class="prb">${ic("star", "ico", "Récords")} ${nPR}</span>` : ""}</summary>
       <div class="hbody"><ul>${lines}</ul>${s.srpe ? `<p>Esfuerzo de la sesión: ${s.srpe}/10</p>` : ""}${s.notes ? `<p class="note">${esc(s.notes)}</p>` : ""}
@@ -566,12 +602,21 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       ${editing ? `<span class="tag">Editando una sesión terminada</span>` : `<div class="clock" role="timer" aria-label="Tiempo de sesión"><span id="sess-clock" data-start="${s.start}">${clockTxt(s.start)}</span></div>`}
       <div class="prog">${meter("Series", total ? ss.sets / total : 0, `${ss.sets}/${total}`, "aqua")}</div></section>`;
     if (!editing && s.readiness != null && s.readiness < 50) h += `<p class="note-low">${ic("down")} Preparación baja: ya ajustamos una serie menos y más reps en reserva.</p>`;
+    if (!editing && s.warm && !s.warm.done && WARM[s.warm.k]) h += warmCard(s.warm);
     h += s.ex.map(ex => exCard(d, s, ex)).join("");
     if (!s.ex.length) h += `<section class="panel"><p class="muted">Agregá ejercicios para empezar.</p></section>`;
     h += `<div class="sessf row wrap"><button class="btn" data-act="ex-add">+ Agregar ejercicio</button>${editing
       ? `<button class="btn primary big" data-act="sess-done-edit">Listo</button><button class="btn ghost" data-act="sess-del" data-id="${esc(s.id)}">Borrar sesión</button>`
       : `<button class="btn primary big" data-act="sess-finish">Terminar sesión</button><button class="btn ghost" data-act="sess-discard">Descartar sesión</button>`}</div>`;
     return h;
+  }
+  function warmCard(w) {
+    const k = WARM[w.k];
+    return `<section class="panel warm" id="warm"><h2>Calentamiento</h2>
+      <div class="warm-row"><canvas class="fig" data-fig="${k.a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas>
+      <div><p class="big">${esc(k.n)} · ${w.min} min</p><p>${esc(k.d)}</p><p class="muted">Después, hacé una o dos series livianas del primer ejercicio.</p></div></div>
+      <div class="seg" role="radiogroup" aria-label="Cómo calentar">${Object.entries(WARM).map(([id, x]) => radioChip("warm-k", id, x.n, w.k === id)).join("")}</div>
+      <div class="acts"><button class="btn primary" data-act="warm-go">Empezar ${w.min} min</button><button class="btn" data-act="warm-ok">Listo</button><button class="btn ghost" data-act="warm-skip">Saltear</button></div></section>`;
   }
   function prFlags(d, s, ex) {
     const pb = L.prevBest(d.sessions, ex.ex, s.id);
@@ -605,7 +650,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
         ${t.last ? `<p class="last">Última vez (${esc(L.fshort(t.lastDate))}): ${esc(t.last)}</p>` : ""}</div></div>
       ${reco}
       <div class="scroll"><table class="sets"><thead><tr><th scope="col">Serie</th><th scope="col">Kg</th><th scope="col">${sec ? "Seg" : "Reps"}</th><th scope="col">RPE</th><th scope="col">RIR</th><th scope="col"><span class="vh">Hecha</span></th></tr></thead><tbody>${rows}</tbody></table></div>
-      <div class="row wrap exf"><button class="btn sm" data-act="set-add" data-u="${k}">+ Serie</button><button class="btn sm" data-act="set-del" data-u="${k}"${ex.sets.length ? "" : " disabled"}>− Serie</button><button class="btn sm" data-act="ex-swap" data-u="${k}">Cambiar</button><button class="btn sm ghost" data-act="ex-del" data-u="${k}">Quitar</button></div></section>`;
+      <div class="row wrap exf"><button class="btn sm" data-act="set-add" data-u="${k}">+ Serie</button><button class="btn sm" data-act="set-del" data-u="${k}"${ex.sets.length ? "" : " disabled"}>− Serie</button><button class="btn sm" data-act="ex-swap" data-u="${k}">Alternativas</button><button class="btn sm ghost" data-act="ex-del" data-u="${k}">Quitar</button></div></section>`;
   }
   function sessFor(exUid) {
     const d = ST.data(), s0 = currentSession(d);
@@ -637,7 +682,8 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       });
     } catch { /* sin sonido */ }
   }
-  function startRest(sec) { timer.total = sec; timer.end = Date.now() + sec * 1000; timer.on = true; timer.done = false; paintTimer(); }
+  // lab: textos del timer mientras corre y al terminar (por defecto, los del descanso entre series).
+  function startRest(sec, lab = null) { timer.total = sec; timer.end = Date.now() + sec * 1000; timer.on = true; timer.done = false; timer.lab = lab; paintTimer(); }
   function stopRest() { timer.on = false; paintTimer(); }
   function paintTimer() {
     const el = $("#timer");
@@ -647,10 +693,10 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (left <= 0 && !timer.done) {
       timer.done = true; beep();
       try { navigator.vibrate?.([120, 60, 120]); } catch { /* nada */ }
-      $("#sr").textContent = "Terminó el descanso.";
+      $("#sr").textContent = timer.lab ? timer.lab[1] : "Terminó el descanso.";
       setTimeout(() => { if (timer.on && timer.done && Date.now() - timer.end > 5000) stopRest(); }, 5600);
     }
-    $("#t-label").textContent = timer.done ? "¡A la próxima serie!" : "Descanso";
+    $("#t-label").textContent = timer.lab ? timer.lab[timer.done ? 1 : 0] : timer.done ? "¡A la próxima serie!" : "Descanso";
     $("#t-time").textContent = L.ftime(left);
     $("#t-fill").style.width = (timer.total ? Math.min(100, (1 - left / timer.total) * 100) : 100) + "%";
     el.classList.toggle("done", timer.done);
@@ -742,7 +788,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   }
   function pickerBody() {
     const pk = ui.pick;
-    return `${pk.all ? `<label class="fld"><span>Buscar</span><input type="search" id="pk-q" placeholder="Nombre o músculo" value="${esc(pk.q)}" autocomplete="off"></label>` : `<p class="muted">Alternativas que trabajan los mismos músculos.</p>`}
+    return `${pk.all ? `<label class="fld"><span>Buscar</span><input type="search" id="pk-q" placeholder="Nombre o músculo" value="${esc(pk.q)}" autocomplete="off"></label>` : `<p class="muted">Trabajan los mismos músculos. Arriba, las que podés hacer con tu equipamiento.</p>`}
       <ul class="picklist" id="pk-list">${pickerList()}</ul>${!pk.all ? `<button class="btn ghost" data-act="pick-all">Ver todos los ejercicios</button>` : ""}`;
   }
 
@@ -945,7 +991,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
           <div class="kpi"><b id="fa-kcal">${NF0.format(b.kcal)}</b><span>kcal gastadas</span></div>
           <div class="kpi"><b id="fa-fat">${NF0.format(b.fatG)} g</b><span>de grasa usada</span></div>
           <div class="kpi fa-water"><b>${ic("gota", "ico", "", 2)} <span id="fa-wv">${st.water}</span></b><span>Vasos de agua</span><div class="row"><button class="btn sm" data-act="fa-water" data-d="-1" aria-label="Un vaso menos">−</button><button class="btn sm" data-act="fa-water" data-d="1" aria-label="Un vaso más">+</button></div></div></div>
-        ${bxk >= 1 ? `<p class="bxadd">${ic("boxeo", "ico", "")}<span>Incluye <b>${NF0.format(bxk)} kcal</b> extra del boxeo.</span></p>` : ""}
+        ${bxk >= 1 ? `<p class="bxadd">${ic("boxeo", "ico", "")}<span>Incluye <b>${NF0.format(bxk)} kcal</b> extra de tus actividades.</span></p>` : ""}
         <p class="hint">Estimación: ${F.bodyComplete(cfg) ? `tu metabolismo basal × actividad (${NF0.format(F.kcalPerHour(cfg, d.profile))} kcal por hora)` : d.profile ? `completá sexo, edad y altura en <a href="#perfil">tu perfil</a> para afinar el cálculo` : "completá sexo, edad, altura y peso en «Tu plan» para afinar el cálculo"}. La grasa es la parte de esa energía que, en promedio, sale de tus reservas.</p>
         ${dp?.pending.length ? `<p class="tipline">${ic("entrenamiento")}<span>Hoy entrenás. Si lo hacés en ayunas, tomá agua, bajá un poco la intensidad si te sentís flojo/a y comé proteína después de la sesión.</span></p>` : ""}`;
     } else if (st.mode === "eat") {
@@ -1202,21 +1248,25 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     : ph.i === c.rounds ? "¡Último round!" : `Después, ${c.rest ? `descanso de ${BX.mmss(c.rest)}` : `round ${ph.i + 1}`}`);
   const bxEstimate = d => `${NF0.format(BX.kcal(bxCfg, BX.total(bxCfg), bxKg(d)))} kcal`;
   const boxLine = s => { const b = s.box || {}; return `Boxeo: ${b.done ?? 0}/${b.rounds ?? 0} rounds · ${NF0.format(b.kcal || 0)} kcal`; };
-  // Calorías de más que sumó el boxeo entre from y to: lo que gastaste por encima de tu gasto de base,
+  const actMeta = a => `${a.min || 0} min${a.km ? ` · ${L.fnum(a.km)} km` : ""} · ${NF0.format(a.kcal || 0)} kcal`;
+  const actLine = s => `${L.actOf(s.act?.type).n}: ${actMeta(s.act || {})}`;
+  const actPace = a => { const v = L.actSpeed(a); return v == null ? "" : a.type === "bici" ? `a ${L.fnum(Math.round(v * 0.6) / 10)} km/h` : `ritmo de ${L.ftime(60000 / v)} por km`; };
+  // Calorías de más que sumaron el boxeo y las actividades entre from y to: lo que gastaste por encima de tu gasto de base,
   // que el ayuno ya cuenta. Si el boxeo quedó a caballo del rango, se toma la parte que cae adentro.
   function boxExtra(d, from, to) {
     const base = F.kcalPerHour(fcfgOf(d), d.profile) / 3600e3;
     let kcal = 0, fatK = 0;
     for (const s of d.sessions) {
-      if (s.kind !== "box" || s.status !== "done" || !s.box?.kcal || !(s.end > s.start)) continue;
+      const k = s.kind === "box" ? s.box?.kcal : s.kind === "act" ? s.act?.kcal : 0;
+      if (s.status !== "done" || !k || !(s.end > s.start)) continue;
       const a = Math.max(from, s.start), b = Math.min(to, s.end);
       if (b <= a) continue;
-      const net = Math.max(0, s.box.kcal - base * (s.end - s.start)) * ((b - a) / (s.end - s.start));
+      const net = Math.max(0, k - base * (s.end - s.start)) * ((b - a) / (s.end - s.start));
       kcal += net; fatK += net * F.fatAt(((a + b) / 2 - from) / 3600e3);
     }
     return { kcal, fatG: fatK / 9 };
   }
-  // Lo gastado en el ayuno en curso, con lo extra del boxeo que hiciste mientras ayunabas.
+  // Lo gastado en el ayuno en curso, con lo extra del boxeo y las actividades que hiciste mientras ayunabas.
   function fastBurn(d, st) {
     const b = F.burned(st.h, fcfgOf(d), d.profile), x = boxExtra(d, st.start, Date.now());
     return { kcal: b.kcal + x.kcal, fatG: b.fatG + x.fatG, box: x.kcal };
@@ -1374,14 +1424,16 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   VIEW.boxeo = d => {
     if (bxCfg.bg || bxRun?.cfg.bg) bxPrepClips();
     const lead = `<p class="lead">Timer de rounds con campana, como en el gimnasio. Lo que hacés se guarda en tu historial de entrenamiento${d.fast?.cfg?.ok ? " y, si estás ayunando, suma sus calorías a tu ayuno" : ""}.</p>`;
-    return `<h1 class="vt">Boxeo</h1>${bxRun ? (bxRun.fin ? bxDone(d) : bxLive(d)) : lead + bxSetup(d)}${bxHistory(d)}`;
+    const own = `<button type="button" class="modecard bx-own" data-act="act-log" data-type="${bxCfg.int === "combate" ? "sparring" : esc(bxCfg.int)}"><canvas class="fig mc" data-fig="shadow" data-tool="none" width="64" height="56" aria-hidden="true"></canvas><span><b>¿Boxeaste por tu cuenta?</b><small>Registrá sombra, bolsa o sparring que hiciste sin el timer</small></span><span class="go" aria-hidden="true">›</span></button>`;
+    return `<h1 class="vt">Boxeo</h1>${bxRun ? (bxRun.fin ? bxDone(d) : bxLive(d)) : lead + bxSetup(d) + own}${bxHistory(d)}`;
   };
   function bxSetup(d) {
     const c = bxCfg, kg = bxKg(d);
     const step = (k, label, val, lo, hi) => `<div class="fld"><span id="bx-${k}-l">${label}</span><div class="stepper" role="group" aria-labelledby="bx-${k}-l"><button class="btn sm" id="bx-${k}-m" data-act="bx-n" data-k="${k}" data-d="-1" aria-label="Menos"${c[k] > lo ? "" : " disabled"}>−</button><output aria-live="polite">${val}</output><button class="btn sm" id="bx-${k}-p" data-act="bx-n" data-k="${k}" data-d="1" aria-label="Más"${c[k] < hi ? "" : " disabled"}>+</button></div></div>`;
     return `<section class="panel bx-cfg"><h2>Tu entrenamiento</h2>
       <div class="bx-steps">${step("rounds", "Rounds", c.rounds, ...BX.LIM.rounds)}${step("round", "Duración del round", BX.mmss(c.round), ...BX.LIM.round)}${step("rest", "Descanso", c.rest ? BX.mmss(c.rest) : "Sin descanso", ...BX.LIM.rest)}</div>
-      <fieldset class="fs"><legend>Qué vas a hacer</legend><div class="seg">${BX.INT.map(x => radioChip("bx-int", x.id, x.n, c.int === x.id)).join("")}</div></fieldset>
+      <fieldset class="fs"><legend>Qué vas a hacer</legend><div class="seg">${BX.INT.map(x => radioChip("bx-int", x.id, x.n, c.int === x.id)).join("")}</div>
+        <div class="bx-pick">${bxFig(c.int)}<p id="bx-int-d">${esc(BX.intOf(c.int).d)}</p></div></fieldset>
       <fieldset class="fs"><legend>Sonido</legend><div class="seg">${radioChip("bx-mode", "bg", "Pantalla apagada", c.bg)}${radioChip("bx-mode", "fg", "Con tu música", !c.bg)}</div><p class="hint bx-mh" id="bx-mode-h">${esc(bxModeHint(c.bg))}</p></fieldset>
       <dl class="bx-sum"><div><dt>Tiempo total</dt><dd>${BX.mmss(BX.total(c) - BX.PREP_S)}</dd></div><div><dt>Calorías estimadas</dt><dd id="bx-kc">${bxEstimate(d)}</dd></div></dl>
       <p class="hint">Calculadas con ${esc(L.fnum(kg))} kg${d.profile?.bw ? "" : " (cargá tu peso en Perfil para afinarlas)"} y el gasto típico de cada actividad.</p>
@@ -1390,6 +1442,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       <div class="acts"><button class="btn primary big" data-act="bx-start">Empezar</button><button class="btn" data-act="bx-test">Probar sonidos</button></div>
       <p class="hint" id="bx-hint">${esc(bxHint(c.bg))}</p></section>`;
   }
+  const bxFig = id => `<canvas class="fig" id="bx-fig" data-fig="${BX.intOf(id).a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas>`;
   const bxModeHint = bg => (bg ? "Suena aunque bloquees el celular o cambies de app, y también en modo silencio. Mientras corre, iOS pausa la música de otras apps."
     : "Se mezcla con tu música de Spotify u otra app, pero solo suena con Pixel Gym abierta: la pantalla queda prendida mientras corre el timer.");
   const bxHint = bg => (bg ? `Conectá los auriculares. Antes del primer round tenés ${BX.PREP_S} segundos para ponerte los guantes. Para comprobar que tu iPhone la deja sonar con la pantalla apagada, tocá «Probar sonidos» y bloquealo enseguida.`
@@ -1420,9 +1473,9 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       <div class="acts"><button class="btn primary big" data-act="bx-save">Guardar</button><button class="btn ghost" data-act="bx-drop">Descartar</button></div></section>`;
   }
   function bxHistory(d) {
-    const list = d.sessions.filter(s => s.kind === "box" && s.status === "done").slice(-5).reverse();
+    const list = d.sessions.filter(s => s.status === "done" && (s.kind === "box" || (s.kind === "act" && L.actOf(s.act?.type).box))).slice(-5).reverse();
     if (!list.length) return "";
-    return `<section class="panel"><h2>Tus últimos boxeos</h2><ul class="prs">${list.map(s => { const b = s.box || {}; return `<li><span><b>${esc(cap(L.fdate(s.date)))}</b> · ${b.done ?? 0}/${b.rounds ?? 0} rounds de ${esc(BX.mmss(b.round || 0))}<br><small>${esc(BX.intOf(b.int).n)} · ${NF0.format(b.kcal || 0)} kcal</small></span></li>`; }).join("")}</ul></section>`;
+    return `<section class="panel"><h2>Tus últimos boxeos</h2><ul class="prs">${list.map(s => { const b = s.box || {}; if (s.kind === "act") return `<li><span><b>${esc(cap(L.fdate(s.date)))}</b> · ${esc(L.actOf(s.act.type).n)} por tu cuenta<br><small>${esc(actMeta(s.act))}</small></span></li>`; return `<li><span><b>${esc(cap(L.fdate(s.date)))}</b> · ${b.done ?? 0}/${b.rounds ?? 0} rounds de ${esc(BX.mmss(b.round || 0))}<br><small>${esc(BX.intOf(b.int).n)} · ${NF0.format(b.kcal || 0)} kcal</small></span></li>`; }).join("")}</ul></section>`;
   }
   // Franja del HUD: el timer sigue a la vista si te vas a otra sección.
   function hudBox() {
@@ -1650,10 +1703,16 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (st.active) { openModal({ title: "Ya tenés una sesión en curso", body: `<p>Terminá o descartá «${esc(st.active.name)}» antes de empezar otra.</p>`, actions: [{ t: "Ir a la sesión", act: "go-active", primary: true }] }); return; }
     const day = dayId ? d.plan?.days.find(x => x.id === dayId) : null;
     ensureAudio();
-    ST.saveSession(L.buildSession(d, day, date || st.t));
+    const s = L.buildSession(d, day, date || st.t), w = warmOf(d);
+    if (day && w.k !== "no") s.warm = { ...w, done: false };
+    ST.saveSession(s);
     ui.editId = null; closeModal();
     go("entrenamiento"); scrollToMain();
   }
+  const warmSet = f => { const s = ST.data().sessions.find(x => x.status === "active"); if (s?.warm) { f(s.warm); ST.saveSession(s); } };
+  ACT["warm-go"] = () => warmSet(w => { startRest(w.min * 60, ["Calentamiento", "¡Listo el calentamiento!"]); });
+  ACT["warm-ok"] = () => { if (timer.on && timer.lab) stopRest(); warmSet(w => { w.done = true; }); };
+  ACT["warm-skip"] = () => { if (timer.on && timer.lab) stopRest(); warmSet(w => { w.done = "skip"; }); };
   ACT["go-active"] = () => { closeModal(); ui.editId = null; go("entrenamiento"); };
   ACT["start"] = b => startSession(b.dataset.day, b.dataset.date);
   ACT["start-free"] = () => startSession(null, L.today());
@@ -1771,19 +1830,48 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     closeModal(); ST.saveSession(o.s);
     setTimeout(() => $("#ex-" + nex.uid)?.scrollIntoView({ block: "center" }), 60);
   });
+  // Alternativas en plena sesión (máquina ocupada, no la tenés o te resulta incómodo). Si lo cambiás en tu rutina,
+  // también se cambia en los días que lo tienen y las próximas sesiones ya vienen con el ejercicio nuevo.
   ACT["ex-swap"] = b => {
     const o = sessFor(b.dataset.u);
     if (!o?.ex) return;
-    const uidEx = o.ex.uid;
-    openPicker(`Cambiar ${L.exName(o.ex.ex)}`, altIds(o.ex.ex), exId => {
-      const q = sessFor(uidEx);
-      if (!q?.ex) return;
-      const i = q.s.ex.findIndex(x => x.uid === uidEx), nex = exForSession(q.d, q.s, exId);
-      if (q.ex.sets.some(z => z.done)) { q.ex.sets = q.ex.sets.filter(z => z.done); q.s.ex.splice(i + 1, 0, nex); }
-      else q.s.ex.splice(i, 1, nex);
-      closeModal(); ST.saveSession(q.s); toast(`Ahora: ${EX[exId].n}.`);
+    const uidEx = o.ex.uid, oldId = o.ex.ex;
+    openPicker(`Alternativas a ${L.exName(oldId)}`, altIds(oldId), exId => {
+      const d = ST.data(), s = currentSession(d), n = planUses(d.plan, oldId);
+      if (!s || s.status === "done" || !n) { closeModal(); swapInSession(uidEx, exId, false); return; }
+      const data = { u: uidEx, ex: exId };
+      openModal({ title: `Cambiar a ${EX[exId].n}`, body: `<p>¿Es solo por hoy, por ejemplo porque la máquina está ocupada? ¿O lo querés cambiar en tu rutina porque no tenés la máquina o te resulta incómodo?</p>
+        <p class="muted">En tu rutina, ${esc(L.exName(oldId))} está en ${plural(n, "día", "días")}: se cambia en ${n === 1 ? "ese día" : "todos"} y las próximas sesiones ya vienen con ${esc(EX[exId].n)}, con cargas calculadas según tu historial con ese ejercicio.</p>`,
+        actions: [{ t: "Cambiar en mi rutina", act: "swap-plan", primary: true, data }, { t: "Solo hoy", act: "swap-today", data }] });
     });
   };
+  ACT["swap-today"] = b => { closeModal(); swapInSession(b.dataset.u, b.dataset.ex, false); };
+  ACT["swap-plan"] = b => { closeModal(); swapInSession(b.dataset.u, b.dataset.ex, true); };
+  function swapInSession(uidEx, exId, inPlan) {
+    const q = sessFor(uidEx);
+    if (!q?.ex || !EX[exId]) return;
+    const d = q.d, s = q.s, oldId = q.ex.ex, i = s.ex.findIndex(x => x.uid === uidEx);
+    let plan = null, days = 0;
+    if (inPlan && d.plan) {
+      plan = clone(d.plan);
+      for (const day of plan.days) {
+        let hit = false;
+        day.items = day.items.map((it, j) => (it.ex === oldId && !day.items.some(o => o.ex === exId) ? ((hit = true), swapItem(oldId, exId, it, j < 2)) : it));
+        if (hit) days++;
+      }
+    }
+    // Con la prescripción del día (series, reps y RIR de esta semana) y la carga según tu historial con el ejercicio nuevo.
+    const pd = (plan || d.plan)?.days.find(x => x.id === s.dayId), di = Math.max(0, (plan || d.plan)?.days.indexOf(pd) ?? 0);
+    const base = d.plan?.days.find(x => x.id === s.dayId)?.items.find(it => it.ex === oldId);
+    const item = swapItem(oldId, exId, base || null, i < 2);
+    const wi = s.week ? L.weekInfo(d.plan, s.date) : null, ctx = L.ctxFor(d, s.date);
+    const nex = L.makeEx(d, item, wi, di, ctx, s.date, s.id);
+    if (q.ex.sets.some(z => z.done)) { q.ex.sets = q.ex.sets.filter(z => z.done); s.ex.splice(i + 1, 0, nex); }
+    else s.ex.splice(i, 1, nex);
+    ST.saveSession(s);
+    if (plan && days) { ST.savePlan(plan); toast(`Listo: en tu rutina ahora hacés ${EX[exId].n} en lugar de ${L.exName(oldId)}${days > 1 ? ` (${days} días)` : ""}.`); }
+    else toast(`Hoy: ${EX[exId].n}.`);
+  }
   ACT["sess-finish"] = () => {
     const d = ST.data(), s = currentSession(d);
     if (!s) return;
@@ -2006,6 +2094,69 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   };
   ACT["bx-drop"] = () => openModal({ title: "¿Descartar este boxeo?", body: `<p>No se guarda en tu historial ni suma calorías.</p>`, actions: [{ t: "Descartar", act: "bx-drop-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });
   ACT["bx-drop-yes"] = () => { closeModal(); bxRun = null; bxSave(); trkStopSoon(); render(); toast("Boxeo descartado."); };
+  // Actividad por tu cuenta (correr, bici, sombra…): queda como sesión { kind: "act", act: { type, min, km, int, kcal } }
+  // y suma calorías, XP y, si cae durante un ayuno, gasto al ayuno.
+  const alogFigH = type => `<canvas class="fig" id="al-fig" data-fig="${L.actOf(type).a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas>`;
+  function alogBody(a) {
+    const t = L.actOf(a.type), days = Array.from({ length: 8 }, (_, i) => L.addDays(L.today(), -i));
+    return `<div class="alog" id="alog">
+      <div class="alog-top">${alogFigH(a.type)}<p class="alog-kc"><b id="al-kc"></b><span id="al-x"></span></p></div>
+      <fieldset class="fs"><legend>Qué hiciste</legend><div class="seg">${L.ACTS.map(x => radioChip("al-type", x.id, x.n, a.type === x.id)).join("")}</div></fieldset>
+      <div class="g2"><label class="fld"><span>Minutos</span><input id="al-min" inputmode="numeric" autocomplete="off" value="${a.min}"></label>
+        <label class="fld" id="al-km-f"${t.km ? "" : " hidden"}><span>Km (opcional)</span><input id="al-km" inputmode="decimal" autocomplete="off" placeholder="—"></label></div>
+      <fieldset class="fs"><legend>Intensidad</legend><div class="seg">${L.ACT_INT.map(x => radioChip("al-int", x.id, x.n, a.int === x.id)).join("")}</div></fieldset>
+      <div class="g2"><label class="fld"><span>Día</span><select id="al-date">${days.map((x, i) => `<option value="${x}"${x === a.date ? " selected" : ""}>${i === 0 ? "Hoy" : i === 1 ? "Ayer" : esc(cap(L.fdate(x)))}</option>`).join("")}</select></label>
+        <label class="fld"><span>Terminaste a las</span><input id="al-end" type="time" value="${a.end}"></label></div></div>`;
+  }
+  function alogRead() {
+    const a = ui.alog, m = $("#alog");
+    if (!a || !m) return;
+    a.type = m.querySelector('input[name="al-type"]:checked')?.value || a.type;
+    a.int = m.querySelector('input[name="al-int"]:checked')?.value || a.int;
+    a.min = L.parseNum($("#al-min").value); a.km = L.actOf(a.type).km ? L.parseNum($("#al-km").value) : null;
+    a.date = $("#al-date").value; a.end = $("#al-end").value;
+  }
+  function alogFig() {
+    const f = $("#al-fig"), a = ui.alog;
+    if (!f || !a) return;
+    f.outerHTML = alogFigH(a.type); mountFigs($("#alog"));
+    $("#al-km-f").hidden = !L.actOf(a.type).km;
+  }
+  function alogPaint() {
+    const a = ui.alog, k = $("#al-kc");
+    if (!a || !k) return;
+    const ok = a.min > 0 && a.min <= L.ACT_LIM.min[1], pace = actPace(a);
+    k.textContent = ok ? `${NF0.format(L.actKcal(a, bxKg(ST.data())))} kcal` : "— kcal";
+    $("#al-x").textContent = ok ? `+${L.XP.session + L.actXP(a)} XP${pace ? ` · ${pace}` : ""}` : "Escribí los minutos";
+  }
+  ACT["act-log"] = b => {
+    const now = new Date();
+    ui.alog = { type: L.actOf(b.dataset.type).id, min: 30, km: null, int: "media", date: L.today(), end: `${L.pad2(now.getHours())}:${L.pad2(now.getMinutes())}` };
+    openModal({ title: "Registrar actividad", body: alogBody(ui.alog), actions: [{ t: "Guardar", act: "act-log-save", primary: true }, { t: "Cancelar", act: "modal-close" }], onClose: () => { ui.alog = null; } });
+    mountFigs($("#alog")); alogPaint();
+  };
+  ACT["act-log-save"] = () => {
+    alogRead();
+    const a = ui.alog, d = ST.data();
+    if (!a) return;
+    const [lo, hi] = L.ACT_LIM.min, kl = L.ACT_LIM.km;
+    if (!(a.min >= lo && a.min <= hi)) { toast(`Escribí cuántos minutos (entre ${lo} y ${hi}).`); $("#al-min")?.focus(); return; }
+    if (a.km != null && !(a.km >= kl[0] && a.km <= kl[1])) { toast("Revisá los kilómetros, o dejalos vacíos."); $("#al-km")?.focus(); return; }
+    const hm = /^(\d{1,2}):(\d{2})/.exec(a.end || "");
+    if (!hm) { toast("Elegí a qué hora terminaste."); $("#al-end")?.focus(); return; }
+    const [y, mo, da] = a.date.split("-").map(Number), end = new Date(y, mo - 1, da, +hm[1], +hm[2]).getTime();
+    if (end > Date.now() + 60000) { toast("Esa hora todavía no llegó: revisá el día o la hora."); $("#al-end")?.focus(); return; }
+    const min = Math.round(a.min), t = L.actOf(a.type);
+    const act = { type: t.id, min, km: a.km ? Math.round(a.km * 100) / 100 : null, int: L.actIntOf(a.int).id };
+    act.kcal = L.actKcal(act, bxKg(d));
+    const sess = { id: L.uid(), kind: "act", date: a.date, name: t.n, status: "done", start: end - min * 60000, end, ex: [], srpe: L.actIntOf(act.int).rpe, act };
+    const before = stats(d).lvl.n, gain = L.XP.session + L.actXP(act);
+    ui.alog = null; closeModal();
+    ST.saveSession(sess);
+    const lv = stats(ST.data()).lvl;
+    if (lv.n > before) openModal({ title: `¡Subiste a nivel ${lv.n}!`, body: `<p>Ahora sos ${esc(lv.title.toLowerCase())}. Ganaste ${gain} XP con esta actividad.</p>`, actions: [{ t: "¡Vamos!", act: "modal-close", primary: true }] });
+    else toast(`Actividad registrada: ${t.n.toLowerCase()}, ${NF0.format(act.kcal)} kcal, +${gain} XP.`, "gold");
+  };
   ACT["fa-w-add"] = () => {
     const kg = L.parseNum($("#fa-wkg")?.value);
     if (kg == null || kg < 30 || kg > 300) { toast("Escribí tu peso en kg (entre 30 y 300)."); $("#fa-wkg")?.focus(); return; }
@@ -2032,6 +2183,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   // ---------- campos ----------
   document.addEventListener("input", e => {
     const el = e.target;
+    if (el.closest("#alog")) { alogRead(); alogPaint(); return; }
     if (el.closest("#pf")) { ui.pdraft = readProfileForm(); return; }
     if (el.closest("#fa-plan")) { ui.fdraft = readFastForm(); return; }
     if (el.dataset.set === "w" || el.dataset.set === "r") {
@@ -2051,7 +2203,22 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   });
   document.addEventListener("change", e => {
     const el = e.target;
-    if (el.name === "bx-int") { bxCfg = BX.normCfg({ ...bxCfg, int: el.value }); lsSet(BXK, bxCfg); const k = $("#bx-kc"); if (k) k.textContent = bxEstimate(ST.data()); return; }
+    if (el.name === "warm-k") { warmSet(w => { w.k = el.value; }); return; }
+    if (el.name === "pw-k" || el.id === "pw-min") {
+      const plan = planCopy(), w = warmOf(ST.data());
+      plan.warm = el.id === "pw-min" ? { ...w, min: +el.value } : { ...w, k: el.value };
+      ST.savePlan(plan); return;
+    }
+    if (el.closest("#alog")) { alogRead(); if (el.name === "al-type") alogFig(); alogPaint(); return; }
+    if (el.name === "bx-int") {
+      bxCfg = BX.normCfg({ ...bxCfg, int: el.value }); lsSet(BXK, bxCfg);
+      const k = $("#bx-kc"), f = $("#bx-fig"), t = $("#bx-int-d");
+      if (k) k.textContent = bxEstimate(ST.data());
+      if (t) t.textContent = BX.intOf(bxCfg.int).d;
+      if (f) { f.outerHTML = bxFig(bxCfg.int); mountFigs($(".bx-pick")); }
+      const o = $(".bx-own"); if (o) o.dataset.type = bxCfg.int === "combate" ? "sparring" : bxCfg.int;
+      paintHero(); return;
+    }
     if (el.name === "bx-mode") {
       bxCfg = BX.normCfg({ ...bxCfg, bg: el.value === "bg" }); lsSet(BXK, bxCfg);
       const h = $("#bx-mode-h"), h2 = $("#bx-hint");
