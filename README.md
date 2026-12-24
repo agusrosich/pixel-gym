@@ -114,6 +114,9 @@ Si todavía no creaste el personaje en la app instalada, crealo con cualquier no
   Antes de empezar elegís qué vas a hacer (sombra, bolsa, sparring o combate): cambia la animación y las calorías.
 - Cada sesión de la rutina empieza con un **calentamiento** animado (bicicleta fija o trote, de 5 a 15 minutos) que podés
   hacer con el timer, marcar como listo o saltear. Se elige en **Planificación**; por defecto, bici si tenés máquinas.
+- Al terminar cada sesión de la rutina aparece **Para cerrar**: 100 abdominales (los vas sumando por bloques) y boxeo de
+  4 rounds de 3 minutos con el timer. Cada uno tiene su «Hoy no puedo», que se puede deshacer. Suman XP y calorías, pero no
+  cuentan como sesiones aparte en la constancia ni en la frecuencia. Las cantidades están en `POST`, en `js/logic.js`.
 - **Registrar actividad** (en Entrenamiento y en Boxeo) guarda lo que hiciste por tu cuenta: correr, caminar, bici, sombra,
   bolsa o sparring. Las calorías salen del gasto típico de cada actividad y la intensidad (con los kilómetros, del ritmo);
   suman XP y, si cayeron durante un ayuno, se agregan a lo que gastaste en él.

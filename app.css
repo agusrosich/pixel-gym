@@ -747,6 +747,12 @@ button.modecard { width: calc(100% - 6px); border: 0; font: inherit; text-align:
 .warmed h3 { margin: 0 0 4px; }
 .warmed p { margin: 0; }
 .warmed .seg { margin-bottom: 4px; }
+/* Cierre de la rutina */
+.post-c + .post-c, .post-r + .post-c, .post-c + .post-r { margin-top: 18px; padding-top: 16px; border-top: 4px solid var(--line); }
+.post-c h3 { margin: 0 0 10px; }
+.post-r { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 8px; padding: 4px 12px; background: var(--panel2); border-left: 6px solid var(--good); }
+.post-r span { flex: 1; }
+.post-r.off { border-left-color: var(--hi); color: var(--mute); }
 /* Registrar actividad */
 .alog .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 .alog-top { display: flex; align-items: center; gap: 14px; margin: 0 0 6px; }

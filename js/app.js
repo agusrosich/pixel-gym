@@ -226,6 +226,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
         if (fs.mode === "fast") { anim = fs.done || fs.pi >= 2 ? "flex" : "idle"; say = fs.done ? "¡Meta cumplida: a comer!" : fs.pi >= 2 ? "¡Quemando grasa!" : `Ayunando · ${F.PHASES[fs.pi].n.toLowerCase()}`; }
         else { anim = "idle"; say = "Ventana de comida abierta"; }
       } else if (ui.view === "perfil") { anim = "flex"; say = `${p.name}, nivel ${st.lvl.n}`; }
+      else if (ui.view === "entrenamiento" && postNext(d)) { const abs = postNext(d) === "abs"; anim = abs ? "crunch" : BX.intOf(bxCfg.int).g; say = abs ? "¡Faltan los abdominales!" : "¿Cerramos con boxeo?"; }
       else if (dp.pending.length) { const e = EX[dp.pending[0].items[0]?.ex]; if (e) { anim = e.a; tool = e.tool; } say = "Hoy toca " + dp.pending[0].n; }
       else if (dp.doneHere.length) { anim = "flex"; say = "¡Misión cumplida!"; }
       else { const nx = nextPlanned(d, L.addDays(st.t, 1)); say = nx ? `Descanso. Próxima: ${L.fdate(nx.date)}` : "Hoy descansamos"; }
@@ -277,7 +278,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
   function charCard(d) {
     const p = d.profile, st = stats(d), t = st.t;
     const from = L.addDays(t, -27);
-    const doneN = st.done.filter(s => s.date >= from).length;
+    const doneN = st.done.filter(s => s.date >= from && !s.of).length;
     const planned = Math.max(1, (d.plan?.days.length || p.days || 3) * 4);
     const cons = Math.round(Math.min(1, doneN / planned) * 100);
     const rs = d.recList.filter(r => r.date >= L.addDays(t, -6)).map(L.readiness);
@@ -293,7 +294,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
         ${meter("Constancia", cons / 100, cons + "%", "aqua", `Constancia|${doneN} de ${planned} sesiones planificadas en 4 semanas`)}
         ${meter("Recuperación", rec == null ? 0 : rec / 100, rec == null ? "—" : String(rec), "hp " + L.readyInfo(rec).k, "Recuperación|Preparación promedio de los últimos 7 días")}
         ${meter("Progreso", prog == null ? 0 : L.clamp(0.5 + prog / 20, 0, 1), prog == null ? "—" : sign(prog) + "%", "gold", "Progreso|Cambio promedio del 1RM estimado en 4 semanas")}
-        <dl class="kv"><div><dt>Sesiones</dt><dd>${st.done.length}</dd></div><div><dt>Racha</dt><dd>${st.streak} sem</dd></div><div><dt>Récords</dt><dd>${st.prs.length}</dd></div><div><dt>Peso</dt><dd>${p.bw ? esc(L.fkg(p.bw)) : "—"}</dd></div></dl>
+        <dl class="kv"><div><dt>Sesiones</dt><dd>${st.done.filter(s => !s.of).length}</dd></div><div><dt>Racha</dt><dd>${st.streak} sem</dd></div><div><dt>Récords</dt><dd>${st.prs.length}</dd></div><div><dt>Peso</dt><dd>${p.bw ? esc(L.fkg(p.bw)) : "—"}</dd></div></dl>
       </div></section>`;
   }
   function profileForm(f, has) {
@@ -467,7 +468,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     let cells = "";
     for (let dd = start; dd <= end; dd = L.addDays(dd, 1)) {
       const planned = plannedOn(plan, dd), done = (byDate[dd] || []).filter(s => s.status === "done"), wi = L.weekInfo(plan, dd);
-      const missed = dd < t && planned.length > done.length;
+      const missed = dd < t && planned.length > done.filter(s => !s.of).length;
       const state = done.length ? "done" : planned.length ? (dd < t ? "miss" : "plan") : "";
       const cls = ["cell", dd.slice(0, 7) === ym ? "" : "out", dd === t ? "today" : "", wi?.deload ? "dl" : "", state, dd === sel ? "sel" : ""].filter(Boolean).join(" ");
       const lab = `${L.fdate(dd)}: ${planned.length ? planned.map(x => x.n).join(", ") : "descanso"}${done.length ? ", hecho" : missed ? ", sin registrar" : ""}${wi?.deload ? ", semana de descarga" : ""}`;
@@ -521,8 +522,46 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     const st = stats(d), s = currentSession(d);
     if (ui.editId && !s) ui.editId = null;
     if (s) return sessionView(d, s);
-    return `<h1 class="vt">Entrenamiento</h1><div class="g2 top">${todayPanel(d, st)}${readyPanel(d, st)}</div>${historyPanel(d, st)}`;
+    return `<h1 class="vt">Entrenamiento</h1>${postPanel(d)}<div class="g2 top">${todayPanel(d, st)}${readyPanel(d, st)}</div>${historyPanel(d, st)}`;
   };
+  // ---------- cierre de la rutina: abdominales y boxeo ----------
+  // La última sesión de la rutina que terminaste hoy (o hace menos de 6 h, si entrenaste cerca de la medianoche).
+  const postOf = d => d.sessions.filter(s => s.post && s.status === "done" && (s.date === L.today() || Date.now() - s.end < 6 * 3600e3)).pop() || null;
+  const postDone = (d, s, k) => d.sessions.find(x => x.of === s.id && x.kind === k && x.status === "done") || null;
+  // Solo las sesiones de la rutina hechas en el día, no las que registrás después.
+  const closesDay = s => !!s.dayId && s.date === L.dstr(new Date(s.start));
+  // Lo próximo que falta del cierre: "abs", "box" o null.
+  const postNext = d => { const s = postOf(d); return s ? ["abs", "box"].find(k => !s.post.skip?.[k] && !postDone(d, s, k)) || null : null; };
+  const postSet = f => { const s0 = postOf(ST.data()); if (!s0) return; const s = clone(s0); f(s.post); ST.saveSession(s); };
+  const POST_BOX = `${L.POST.box.rounds} rounds de ${L.POST.box.round / 60} min`;
+  const absLine = s => `${plural(s.abs?.reps || 0, "abdominal", "abdominales")} · ${NF0.format(s.abs?.kcal || 0)} kcal`;
+  const postFig = (a, cls = "") => `<canvas class="fig ${cls}" data-fig="${a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas>`;
+  function postPanel(d) {
+    const s = postOf(d);
+    if (!s) return "";
+    if (bxCfg.bg) bxPrepClips();
+    const row = (k, name) => {
+      const x = postDone(d, s, k);
+      if (x) return `<p class="post-r">${ic("check")}<span>${esc(k === "abs" ? absLine(x) : boxLine(x))}</span></p>`;
+      return s.post.skip?.[k] ? `<p class="post-r off"><span>${name}: hoy no.</span><button class="link" data-act="post-undo" data-k="${k}">Deshacer</button></p>` : "";
+    };
+    return `<section class="panel" id="post"><h2>${postNext(d) ? "Para cerrar" : "Cierre de la rutina"}</h2>${row("abs", "Abdominales") || absCard(s.post.n || 0)}${row("box", "Boxeo") || boxCard()}</section>`;
+  }
+  function absCard(n) {
+    const N = L.POST.abs, b = (v, t) => `<button class="btn" id="abs-${v < 0 ? "m" : "p"}${Math.abs(v)}" data-act="abs-n" data-n="${v}"${n + v < 0 ? " disabled" : ""}>${t}</button>`;
+    return `<div class="post-c"><h3>${N} abdominales</h3>
+      <div class="warm-row">${postFig("crunch")}<div><p>Hacelos en los bloques que quieras, por ejemplo 5 de 20, y andá sumando.</p><p class="muted">Subí con el abdomen, sin tirar del cuello.</p></div></div>
+      ${meter("Hechos", n / N, `${n}/${N}`, "aqua")}
+      <div class="acts">${b(-10, "−10")}${b(10, "+10")}${b(20, "+20")}</div>
+      <div class="acts"><button class="btn primary" data-act="abs-all">Ya hice los ${N}</button>${n ? `<button class="btn ghost" data-act="abs-stop">Dejar en ${n}</button>` : `<button class="btn ghost" data-act="post-skip" data-k="abs">Hoy no puedo</button>`}</div></div>`;
+  }
+  function boxCard() {
+    if (bxRun) return `<div class="post-c"><h3>Boxeo</h3><p>${bxRun.fin ? "Terminaste: guardalo en tu historial." : "El timer está en marcha."}</p><div class="acts"><a class="btn primary" href="#boxeo">${bxRun.fin ? "Ver y guardar" : "Ver el timer"}</a></div></div>`;
+    return `<div class="post-c"><h3>Boxeo: ${POST_BOX}</h3><p class="muted">Con ${BX.mmss(L.POST.box.rest)} de descanso entre rounds.</p>
+      <div class="seg" role="radiogroup" aria-label="Qué vas a hacer">${BX.INT.map(x => radioChip("bx-int", x.id, x.n, bxCfg.int === x.id)).join("")}</div>
+      <div class="bx-pick">${bxFig(bxCfg.int)}<p id="bx-int-d">${esc(BX.intOf(bxCfg.int).d)}</p></div>
+      <div class="acts"><button class="btn primary" data-act="post-box">Empezar boxeo</button><button class="btn ghost" data-act="post-skip" data-k="box">Hoy no puedo</button></div></div>`;
+  }
   function hpBlock(v) {
     const info = L.readyInfo(v);
     return `<div class="hpbig ${info.k}"><span class="hpv">${v ?? "—"}</span><span class="mt"><span class="mfill" style="width:${v ?? 0}%"></span></span><span class="hpl">${esc(info.t)}</span></div>`;
@@ -535,11 +574,11 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     if (dp.pending.length) {
       const day = dp.pending[0], prev = previewDay(d, day, t), pulled = mv.find(m => m.to === t && m.id === day.id), w = warmOf(d);
       const extra = dp.doneHere.filter(x => x.kind === "act" || x.kind === "box");
-      h += `<p class="big">${esc(day.n)}</p>${pulled ? `<p class="muted">La adelantaste: era ${esc(dayLabel(pulled.from))}. <button class="link" data-act="tr-undo" data-day="${esc(day.id)}" data-from="${pulled.from}">Deshacer</button></p>` : ""}${extra.length ? `<p class="muted">Hoy ya registraste: ${esc(extra.map(x => (x.kind === "box" ? boxLine(x) : actLine(x))).join("; "))}.</p>` : ""}<ul class="prev">${w.k !== "no" ? `<li class="warmli"><canvas class="fig thumb sm" data-fig="${WARM[w.k].a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas><span><b>Calentamiento</b><small>${esc(warmLine(w))}</small></span></li>` : ""}${prev.map(x => { const e = EX[x.ex], tg = x.target; return `<li>${fig(x.ex, "thumb sm")}<span><b>${esc(e.n)}</b><small>${tg.sets} × ${tg.lo}–${tg.hi} ${unitOf(e)}${tg.w > 0 ? " · " + esc(L.fkg(tg.w)) : ""} · ${esc(STATUS_N[tg.status])}</small></span>${statusIcon(tg.status)}</li>`; }).join("")}</ul>
+      h += `<p class="big">${esc(day.n)}</p>${pulled ? `<p class="muted">La adelantaste: era ${esc(dayLabel(pulled.from))}. <button class="link" data-act="tr-undo" data-day="${esc(day.id)}" data-from="${pulled.from}">Deshacer</button></p>` : ""}${extra.length ? `<p class="muted">Hoy ya registraste: ${esc(extra.map(x => (x.kind === "box" ? boxLine(x) : actLine(x))).join("; "))}.</p>` : ""}<ul class="prev">${w.k !== "no" ? `<li class="warmli"><canvas class="fig thumb sm" data-fig="${WARM[w.k].a}" data-tool="none" width="64" height="56" aria-hidden="true"></canvas><span><b>Calentamiento</b><small>${esc(warmLine(w))}</small></span></li>` : ""}${prev.map(x => { const e = EX[x.ex], tg = x.target; return `<li>${fig(x.ex, "thumb sm")}<span><b>${esc(e.n)}</b><small>${tg.sets} × ${tg.lo}–${tg.hi} ${unitOf(e)}${tg.w > 0 ? " · " + esc(L.fkg(tg.w)) : ""} · ${esc(STATUS_N[tg.status])}</small></span>${statusIcon(tg.status)}</li>`; }).join("")}<li>${postFig("crunch", "thumb sm")}<span><b>Abdominales</b><small>${L.POST.abs} reps, al terminar</small></span></li><li>${postFig(BX.intOf(bxCfg.int).a, "thumb sm")}<span><b>Boxeo</b><small>${POST_BOX}, al terminar</small></span></li></ul>
         <div class="acts"><button class="btn primary big" data-act="start" data-day="${esc(day.id)}" data-date="${t}">Empezar entrenamiento</button><button class="btn" data-act="tr-skip" data-day="${esc(day.id)}">Hoy no puedo</button>${FREE}</div>`;
     } else if (dp.doneHere.length) {
-      const s = dp.doneHere[dp.doneHere.length - 1], ss = L.sessionStats(s);
-      h += `<p class="big">¡Misión cumplida!</p><p>${s.kind === "box" ? esc(boxLine(s)) : s.kind === "act" ? esc(actLine(s)) : `${esc(s.name)}: ${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}`}.</p><div class="acts">${FREE}</div>`;
+      const s = dp.doneHere.filter(x => !x.of).pop() || dp.doneHere[dp.doneHere.length - 1], ss = L.sessionStats(s);
+      h += `<p class="big">${postNext(d) ? "¡Rutina hecha!" : "¡Misión cumplida!"}</p><p>${s.kind === "box" ? esc(boxLine(s)) : s.kind === "abs" ? esc(absLine(s)) : s.kind === "act" ? esc(actLine(s)) : `${esc(s.name)}: ${plural(ss.sets, "serie", "series")} · ${esc(L.fnum(Math.round(ss.vol)))} kg${ss.dur ? ` · ${ss.dur} min` : ""}`}.</p><div class="acts">${FREE}</div>`;
     } else {
       const nx = nextPlanned(d, L.addDays(t, 1)), gone = mv.filter(m => m.from === t);
       h += `<p class="big">Día de descanso</p>${gone.map(m => { const day = d.plan.days.find(x => x.id === m.id); return day ? `<p class="moved">${m.to ? `Pasaste <b>${esc(day.n)}</b> al ${esc(L.fdate(m.to))}.` : `Salteaste <b>${esc(day.n)}</b>.`} <button class="link" data-act="tr-undo" data-day="${esc(m.id)}" data-from="${m.from}">Deshacer</button></p>` : ""; }).join("")}
@@ -580,6 +619,8 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
       <div class="hbody"><p>${esc(BX.intOf(b.int).n)} · rounds de ${esc(BX.mmss(b.round || 0))} · descanso ${esc(b.rest ? BX.mmss(b.rest) : "sin descanso")}</p>
       <div class="row wrap"><button class="btn sm ghost" data-act="sess-del" data-id="${id}">Borrar</button></div></div></details></li>`;
     }
+    if (s.kind === "abs") return `<li><details id="h-${id}" data-hist="${id}"${ui.histOpen === s.id ? " open" : ""}><summary><span class="hd">${esc(L.fdate(s.date))}</span><b>Abdominales</b><span class="hm">${esc(`${s.abs?.reps || 0} reps · ${NF0.format(s.abs?.kcal || 0)} kcal`)}</span></summary>
+      <div class="hbody"><p>Al cerrar la sesión de la rutina.</p><div class="row wrap"><button class="btn sm ghost" data-act="sess-del" data-id="${id}">Borrar</button></div></div></details></li>`;
     if (s.kind === "act") {
       const a = s.act || {}, more = [`Intensidad ${L.actIntOf(a.int).n.toLowerCase()}`, actPace(a)].filter(Boolean).join(" · ");
       return `<li><details id="h-${id}" data-hist="${id}"${ui.histOpen === s.id ? " open" : ""}><summary><span class="hd">${esc(L.fdate(s.date))}</span><b>${esc(L.actOf(a.type).n)}</b><span class="hm">${esc(actMeta(a))}</span></summary>
@@ -1257,7 +1298,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     const base = F.kcalPerHour(fcfgOf(d), d.profile) / 3600e3;
     let kcal = 0, fatK = 0;
     for (const s of d.sessions) {
-      const k = s.kind === "box" ? s.box?.kcal : s.kind === "act" ? s.act?.kcal : 0;
+      const k = s.kind === "box" ? s.box?.kcal : s.kind === "act" ? s.act?.kcal : s.kind === "abs" ? s.abs?.kcal : 0;
       if (s.status !== "done" || !k || !(s.end > s.start)) continue;
       const a = Math.max(from, s.start), b = Math.min(to, s.end);
       if (b <= a) continue;
@@ -1496,7 +1537,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     const st = stats(d), t = st.t, p = d.profile;
     const first = st.done[0]?.date || t;
     const from = ui.range === "4s" ? L.addDays(t, -27) : ui.range === "6m" ? L.addDays(t, -181) : ui.range === "todo" ? (first < t ? first : L.addDays(t, -27)) : L.addDays(t, -83);
-    const done = st.done.filter(s => s.date >= from && s.date <= t);
+    const done = st.done.filter(s => s.date >= from && s.date <= t && !s.of);
     let vol = 0, eff = 0;
     for (const s of done) { const x = L.sessionStats(s); vol += x.vol; eff += x.eff; }
     const prs = st.prs.filter(x => x.date >= from && x.date <= t);
@@ -1885,7 +1926,7 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     openModal({ title: "Terminar sesión", body: `<div class="finsum"><div><b>${ss.sets}/${total}</b><span>series</span></div><div><b>${esc(L.fnum(Math.round(ss.vol)))}</b><span>kg de volumen</span></div><div><b>${Math.max(1, Math.round((Date.now() - s.start) / 60000))}</b><span>minutos</span></div><div><b>+${gain}</b><span>XP</span></div></div>
       ${prs.length ? `<p class="best">${ic("star")} ${prs.length === 1 ? "1 récord" : prs.length + " récords"}: ${esc(prs.map(x => L.exName(x.ex)).join(", "))}</p>` : ""}
       <fieldset class="fs"><legend>¿Qué tan dura fue la sesión? (RPE de 1 a 10)</legend><div class="seg">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => radioChip("fin-srpe", n, String(n), ui.fin.srpe === n)).join("")}</div></fieldset>
-      <label class="fld"><span>Notas (opcional)</span><textarea id="fin-notes" rows="3" maxlength="500">${esc(s.notes || "")}</textarea></label>`,
+      <label class="fld"><span>Notas (opcional)</span><textarea id="fin-notes" rows="3" maxlength="500">${esc(s.notes || "")}</textarea></label>${closesDay(s) ? `<p class="muted">Al guardar siguen los ${L.POST.abs} abdominales y el boxeo (${POST_BOX}).</p>` : ""}`,
       actions: [{ t: "Guardar y terminar", act: "sess-finish-yes", primary: true }, { t: "Seguir entrenando", act: "modal-close" }] });
   };
   ACT["sess-finish-yes"] = () => {
@@ -1895,15 +1936,37 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     s.srpe = +($("#modal input[name=fin-srpe]:checked")?.value || ui.fin?.srpe || 7);
     s.notes = ($("#fin-notes")?.value || "").slice(0, 500);
     s.status = "done"; s.end = Date.now();
+    if (closesDay(s)) s.post = { n: 0, skip: {} };
     s.ex = s.ex.map(ex => ({ ...ex, sets: ex.sets.filter(z => z.done), target: compactTarget(ex.target) })).filter(ex => ex.sets.length);
     const gain = ui.fin?.gain || 0;
     closeModal(); stopRest();
-    ST.saveSession(s);
+    ST.saveSession(s); scrollToMain();
     const after2 = stats(ST.data()).lvl;
     cheer();
     if (after2.n > before) openModal({ title: `¡Subiste a nivel ${after2.n}!`, body: `<p>Ahora sos ${esc(after2.title.toLowerCase())}. Ganaste ${gain} XP en esta sesión.</p>`, actions: [{ t: "¡Vamos!", act: "modal-close", primary: true }] });
     else toast(`Sesión guardada: +${gain} XP.`, "gold");
   };
+  // Cierre de la rutina
+  function absSave(reps) {
+    const d = ST.data(), s = postOf(d);
+    if (!s || !(reps > 0) || postDone(d, s, "abs")) return;
+    const end = Date.now(), abs = { reps, kcal: L.absKcal(reps, bxKg(d)) }, before = stats(d).lvl.n, gain = L.XP.session + L.absXP(abs);
+    postSet(p => { p.n = 0; });
+    ST.saveSession({ id: L.uid(), kind: "abs", of: s.id, date: s.date, name: "Abdominales", status: "done", start: end - reps * L.ABS.sec * 1000, end, ex: [], srpe: L.ABS.rpe, abs });
+    const lv = stats(ST.data()).lvl;
+    cheer();
+    if (lv.n > before) openModal({ title: `¡Subiste a nivel ${lv.n}!`, body: `<p>Ahora sos ${esc(lv.title.toLowerCase())}. Ganaste ${gain} XP con los abdominales.</p>`, actions: [{ t: "¡Vamos!", act: "modal-close", primary: true }] });
+    else toast(`${plural(reps, "abdominal", "abdominales")}: +${gain} XP.`, "gold");
+  }
+  ACT["abs-n"] = b => {
+    const n = Math.max(0, (postOf(ST.data())?.post.n || 0) + +b.dataset.n);
+    if (n >= L.POST.abs) absSave(L.POST.abs); else postSet(p => { p.n = n; });
+  };
+  ACT["abs-all"] = () => absSave(L.POST.abs);
+  ACT["abs-stop"] = () => absSave(postOf(ST.data())?.post.n || 0);
+  ACT["post-skip"] = b => postSet(p => { p.skip = { ...p.skip, [b.dataset.k]: true }; });
+  ACT["post-undo"] = b => postSet(p => { p.skip = { ...p.skip, [b.dataset.k]: false }; });
+  ACT["post-box"] = () => { if (!bxRun) bxStart({ ...bxCfg, ...L.POST.box }); go("boxeo"); };
   ACT["sess-discard"] = () => openModal({ title: "¿Descartar la sesión?", body: `<p>Se borran las series que registraste en esta sesión.</p>`, actions: [{ t: "Descartar", act: "sess-discard-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });
   ACT["sess-discard-yes"] = () => { const s = currentSession(ST.data()); closeModal(); stopRest(); if (s) ST.deleteSession(s.id); toast("Sesión descartada."); };
   ACT["sess-edit"] = b => { if (stats(ST.data()).active) { toast("Terminá la sesión en curso antes de editar otra."); return; } ui.editId = b.dataset.id; go("entrenamiento"); render(); scrollToMain(); };
@@ -2041,13 +2104,14 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     BX.play(actx, "bell", t); BX.play(actx, "clap", t + 2.4); BX.play(actx, "end", t + 3.8);
     toast("Campana, tabla y tres campanas.");
   };
-  ACT["bx-start"] = () => {
+  ACT["bx-start"] = () => bxStart(bxCfg);
+  function bxStart(cfg) {
     ensureAudio();
     if (actx) BX.unlock(actx);
-    bxRun = { cfg: { ...bxCfg }, t0: Date.now(), paused: 0, pauseMs: 0, skew: 0, fired: -1, fin: false };
+    bxRun = { cfg: { ...cfg }, t0: Date.now(), paused: 0, pauseMs: 0, skew: 0, fired: -1, fin: false };
     trkStart(0);
     bxSave(); bxStartTick(); wakeSync(); render(); scrollToMain();
-  };
+  }
   ACT["bx-pause"] = () => {
     if (!bxRun || bxRun.fin) return;
     if (bxRun.paused) {
@@ -2084,12 +2148,15 @@ import { $, $$, esc, toast, showTip, hideTip, openModal, closeModal, modalOpen, 
     const end = r.paused || Date.now(), act = Math.max(1, s - BX.PREP_S);
     const sess = { id: L.uid(), kind: "box", date: L.dstr(new Date(r.t0)), name: "Boxeo", status: "done", start: Math.round(end - act * 1000), end, ex: [], srpe: it.rpe,
       box: { rounds: c.rounds, done: w.done, round: c.round, rest: c.rest, int: c.int, kcal: Math.round(BX.kcal(c, s, bxKg(d))), fight: Math.round(w.roundS) } };
+    // Si falta el boxeo del cierre de la rutina, este cuenta como tal.
+    const ps = postOf(d), closes = !!ps && w.done > 0 && end > ps.end && !postDone(d, ps, "box");
+    if (closes) sess.of = ps.id;
     const before = stats(d).lvl.n, gain = L.XP.session + L.XP.round * w.done;
     bxRun = null; bxSave(); trkStopSoon();
     ST.saveSession(sess);
     const lv = stats(ST.data()).lvl;
     if (lv.n > before) openModal({ title: `¡Subiste a nivel ${lv.n}!`, body: `<p>Ahora sos ${esc(lv.title.toLowerCase())}. Ganaste ${gain} XP con este boxeo.</p>`, actions: [{ t: "¡Vamos!", act: "modal-close", primary: true }] });
-    else toast(`Boxeo guardado: +${gain} XP.`, "gold");
+    else { toast(`Boxeo guardado: +${gain} XP.`, "gold"); if (closes) go("entrenamiento"); }
     render();
   };
   ACT["bx-drop"] = () => openModal({ title: "¿Descartar este boxeo?", body: `<p>No se guarda en tu historial ni suma calorías.</p>`, actions: [{ t: "Descartar", act: "bx-drop-yes", danger: true }, { t: "Cancelar", act: "modal-close", primary: true }] });

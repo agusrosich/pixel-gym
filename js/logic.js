@@ -417,10 +417,10 @@ export function prevBest(sessions, exId, excludeId) {
   for (const h of history(sessions, exId, null, excludeId)) { const b = bestOf(h); e1 = Math.max(e1, b.e1); r = Math.max(r, b.reps); }
   return { e1, r };
 }
-export const XP = { set: 10, session: 50, pr: 100, check: 15, round: 25, min: 2 };
+export const XP = { set: 10, session: 50, pr: 100, check: 15, round: 25, min: 2, rep: 0.5 };
 export function xpOf(data, prs) {
   let xp = 0;
-  for (const s of data.sessions) if (s.status === "done") xp += XP.session + XP.set * sessionStats(s).sets + XP.round * (s.box?.done || 0) + actXP(s.act);
+  for (const s of data.sessions) if (s.status === "done") xp += XP.session + XP.set * sessionStats(s).sets + XP.round * (s.box?.done || 0) + actXP(s.act) + absXP(s.abs);
   return xp + XP.pr * prs.length + XP.check * data.recList.length;
 }
 const TITLES = [[18, "Leyenda"], [12, "Campeón"], [8, "Veterano"], [5, "Atleta"], [3, "Aprendiz"], [1, "Novato"]];
@@ -447,7 +447,8 @@ export function weeklySeries(sessions, from, to) {
     const o = out[idx[mondayOf(s.date)]];
     if (!o) continue;
     const st = sessionStats(s);
-    o.n++; o.vol += st.vol; o.sets += st.sets;
+    if (!s.of) o.n++; // el cierre es parte de la misma sesión
+    o.vol += st.vol; o.sets += st.sets;
   }
   return out;
 }
@@ -572,4 +573,10 @@ export function actMet(a) {
   return t.met * actIntOf(a?.int).f;
 }
 export const actKcal = (a, kg) => Math.round((actMet(a) * (kg || 70) * (num(a?.min) || 0) * 1.05) / 60);
+// Cierre de cada sesión de la rutina: abdominales y boxeo. Lo pendiente queda en la sesión, en post: { n, skip },
+// y lo hecho se guarda como sesión aparte (kind "abs" o "box") con of: id de la sesión que cierra.
+export const POST = { abs: 100, box: { rounds: 4, round: 180, rest: 60 } };
+export const ABS = { met: 3.8, sec: 3, rpe: 6 }; // MET de calistenia moderada y segundos por repetición
+export const absKcal = (reps, kg) => Math.round((ABS.met * (kg || 70) * reps * ABS.sec * 1.05) / 3600);
+export const absXP = a => (a ? Math.round(XP.rep * clamp(num(a.reps) || 0, 0, 1000)) : 0);
 export const actXP = a => (a ? XP.min * Math.round(clamp(num(a.min) || 0, 0, 300)) : 0);
