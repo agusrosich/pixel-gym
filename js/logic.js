@@ -545,7 +545,7 @@ export function demoData() {
 // y la bici, la tabla por velocidad del Compendio; si no, el MET típico por la intensidad que elegiste.
 export const ACTS = [
   { id: "correr", n: "Correr", met: 9, a: "run", km: 1 },
-  { id: "caminar", n: "Caminar", met: 4.3, a: "run", km: 1 },
+  { id: "caminar", n: "Caminar", met: 4.3, a: "walk", km: 1 },
   { id: "bici", n: "Bicicleta", met: 7, a: "bike", km: 1 },
   { id: "sombra", n: "Sombra", met: 5, a: "shadow", box: 1 },
   { id: "bolsa", n: "Bolsa", met: 5.5, a: "box", box: 1 },
