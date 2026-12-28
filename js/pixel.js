@@ -183,6 +183,8 @@ function gait(u, st, half, lift, kick) {
   const q = (u - st) / (1 - st);
   return { p: [30 - half + 2 * half * ease(q), 48.6 - 1.4 * (1 - ramp(q, 0, 0.3)) - lift * Math.sin(Math.PI * q ** 0.75)], ft: lerp(90 + 40 * kick, 76, ramp(q, 0.15, 0.95)) + 30 * kick * bump(q, 0, 0.7) };
 }
+// Cuerpo recto de tobillos a hombros, a th grados del piso, apoyado en E. s: hacia dónde queda la cabeza (1 derecha, -1 izquierda).
+const plankAt = (E, th, s = 1) => ({ h: add(E, dir(s * (90 - th)), L.F + L.S - 0.2), t: s * (90 - th) });
 const GUARD = { h: [29, 34.4], t: 8, tw: 0.8, w: [5.5, -3.5], w2: [3.6, -2.6], a: [36, 50], a2: [23, 50], ft: 90, ft2: 95 };
 // Cada paso: [segundo, pose, etiqueta, "hit" si llega acelerando]. Lo que no se indica queda como en la guardia.
 const COMBO = [
@@ -251,18 +253,22 @@ export const TPL = {
   bench: { f: [{ h: [38, 35], t: -90, w: [27, 22], a: [44, 50] }, { h: [38, 35], t: -90, w: [28, 30], a: [44, 50] }], kp: [0, -1], ep: [0, 1], eq: ["pad", "plateHand"], lab: ["Bajada", "Empuje"], dur: 2.4 },
   inclineDb: { f: [{ h: [36, 39], t: -55, w: [25, 19], a: [46, 50] }, { h: [36, 39], t: -55, w: [28, 29], a: [46, 50] }], kp: [0.4, -1], ep: [0.3, 1], eq: ["pad", "tool"], lab: ["Bajada", "Empuje"], dur: 2.4 },
   machinePress: { f: [{ h: [24, 40], t: 0, w: [31, 27], a: [34, 50] }, { h: [24, 40], t: 0, w: [37, 26], a: [34, 50] }], kp: [1, -1], ep: [-0.6, 0.8], eq: ["seat", "pad", "handle"], lab: ["Empuje", "Vuelta"], dur: 2.2 },
-  pushup: { f: [{ h: [25, 40], t: 75, w: [37, 50], a: [9, 48], ft: 180 }, { h: [26, 46], t: 85, w: [37, 50], a: [9, 48], ft: 180 }], kp: [0, -1], ep: [-1, -0.5], lab: ["Bajada", "Empuje"], dur: 2.2 },
+  // Cuerpo recto que gira sobre la punta de los pies; las manos quedan fijas en el piso.
+  pushup: { fn: p => ({ ...plankAt([9, 48], lerp(22.5, 6, p)), w: [37, 50], a: [9, 48], ft: 160 }), kp: [0, -1], ep: [-1, -0.5], lab: ["Bajada", "Empuje"], dur: 2.4 },
   dip: { f: [{ h: [29, 25], t: 10, w: [33, 27], a: [24, 40] }, { h: [28, 32], t: 25, w: [33, 27], a: [22, 46] }], kp: [1, 0.5], ep: [-1, -0.3], eq: ["low"], lab: ["Bajada", "Empuje"], dur: 2.2 },
   ohp: { f: [{ h: [30, 32], t: 0, w: [33, 21], a: [30, 50] }, { h: [30, 32], t: 0, w: [30, 6], a: [30, 50] }], ep: [0.4, 1], eq: ["plateHand"], lab: ["Empuje", "Bajada"], dur: 2.4 },
   seatedOhp: { f: [{ h: [29, 40], t: 0, w: [32, 27], a: [38, 50] }, { h: [29, 40], t: 0, w: [30, 14], a: [38, 50] }], kp: [1, -1], ep: [0.3, 1], eq: ["seat", "pad", "tool"], lab: ["Empuje", "Bajada"], dur: 2.4 },
-  pikePushup: { f: [{ h: [26.7, 32.9], t: 110, w: [40, 50], a: [22, 49], ft: 160 }, { h: [26.2, 37.1], t: 125, w: [40, 50], a: [22, 49], ft: 160 }], kp: [-1, 0], ep: [-1, -0.5], lab: ["Bajada", "Empuje"], dur: 2.2 },
-  facePull: { f: [{ h: [30, 32], t: 0, w: [42, 17], a: [30, 50] }, { h: [30, 32], t: 0, w: [34, 15], a: [30, 50] }], ep: [-1, 0], eq: ["cable", "handle"], pulley: [58, 15], tower: 56, lab: ["Tirón", "Vuelta"], dur: 2.2 },
+  // V invertida con piernas estiradas; la cabeza baja por delante de las manos y los codos se abren (por eso el brazo se ve más corto).
+  pikePushup: { f: [{ h: [24.7, 30.6], t: 140, w: [41, 50], e: [4.3, 5.1], a: [19, 47.5], ft: 130, hd: -14 }, { h: [30.3, 34.2], t: 143, w: [41, 50], e: [-2, 2.2], a: [19, 47.5], ft: 130, hd: -28 }], kp: [1, 0], ep: [-1, 0.5], lab: ["Bajada", "Empuje"], dur: 2.4 },
+  // Termina con el codo alto y abierto hacia afuera (de perfil, el brazo se acorta) y la mano al lado de la oreja: rotación externa.
+  facePull: { f: [{ h: [30, 32], t: 2, w: [12.9, -4.6], e: [6.5, -2.2], a: [31.5, 50], a2: [27.5, 50] }, { h: [29.6, 32], t: -4, w: [-1.5, -8], e: [-3.2, -0.6], a: [31.5, 50], a2: [27.5, 50] }], hr: 1, ep: [-1, 0], eq: ["cable"], rope: 1, pulley: [58, 14], tower: 56, lab: ["Tirón", "Vuelta"], tempo: [0.25, 0.85, 0.65, 1.25], dur: 3 },
   pullup: { f: [{ h: [32, 31], t: 0, w: [32, 6], a: [26, 44] }, { h: [31, 24], t: 0, w: [32, 6], a: [25, 37] }], kp: [1, 0.3], ep: [0.3, 1], eq: ["bar"], lab: ["Subida", "Bajada"], dur: 2.4 },
   pulldown: { f: [{ h: [28, 40], t: -10, w: [28, 15], a: [37, 50] }, { h: [28, 40], t: -10, w: [30, 28], a: [37, 50] }], kp: [1, -1], ep: [-0.3, 1], eq: ["cable", "seat", "handle"], pulley: [28, 4], tower: 8, lab: ["Tirón", "Vuelta"], dur: 2.4 },
   row: { f: [{ h: [24, 34], t: 65, w: [35, 41], a: [30, 50] }, { h: [24, 34], t: 65, w: [31, 32], a: [30, 50] }], ep: [-0.6, -1], eq: ["plateHand"], lab: ["Tirón", "Bajada"], dur: 2.2 },
   dbRow: { f: [{ h: [24, 34], t: 70, w: [36, 43], w2: [45, 40], a: [30, 50] }, { h: [24, 34], t: 70, w: [30, 33], w2: [45, 40], a: [30, 50] }], ep: [-0.6, -1], ep2: [0.3, 1], eq: ["box", "tool"], box: [40, 41, 57], lab: ["Tirón", "Bajada"], dur: 2.2 },
   cableRow: { f: [{ h: [22, 42], t: 15, w: [38, 32], a: [39, 46] }, { h: [22, 42], t: -5, w: [27, 35], a: [39, 46] }], kp: [0, -1], ep: [-1, 0.2], eq: ["cable", "seat", "handle"], pulley: [58, 33], tower: 56, rects: [[42, 38, 2, 13]], lab: ["Tirón", "Vuelta"], dur: 2.4 },
-  invertedRow: { f: [{ h: [26, 45.7], t: 76, w: [40, 29.5], a: [9, 49], ft: 20 }, { h: [24, 40.5], t: 58, w: [40, 29.5], a: [9, 49], ft: 20 }], kp: [0, -1], ep: [-0.5, 1], eq: ["low"], lab: ["Tirón", "Bajada"], dur: 2.2 },
+  // Boca arriba, colgado de la barra: el cuerpo recto gira sobre los talones hasta que el pecho toca la barra.
+  invertedRow: { fn: p => { const q = plankAt([56, 49], lerp(6, 23, p), -1); return { ...q, w: [33.3, 34.5], a: [56, 49], ft: 8, hd: 14 }; }, kp: [0, -1], ep: [0.4, 1], eq: ["rack", "barTip"], rackX: 33.3, lab: ["Tirón", "Bajada"], dur: 2.6 },
   curl: { arc: "elb", f: [{ h: [30, 32], t: 0, w: [31, 33], a: [30, 50] }, { h: [30, 32], t: 0, w: [35, 22], a: [30, 50] }], ep: [-0.2, 1], eq: ["tool"], lab: ["Subida", "Bajada"], dur: 2.2 },
   pushdown: { arc: "elb", f: [{ h: [30, 32], t: 8, w: [37, 26], a: [30, 50] }, { h: [30, 32], t: 8, w: [34, 33], a: [30, 50] }], ep: [-1, 0.3], eq: ["cable", "handle"], pulley: [40, 4], tower: 46, lab: ["Extensión", "Vuelta"], dur: 2.2 },
   skullcrusher: { arc: "elb", f: [{ h: [38, 35], t: -90, w: [24, 22], a: [44, 50] }, { h: [38, 35], t: -90, w: [18, 30], a: [44, 50] }], kp: [0, -1], ep: [0.3, -1], eq: ["pad", "tool"], lab: ["Bajada", "Extensión"], dur: 2.4 },
@@ -277,11 +283,15 @@ export const TPL = {
   glutebridge: { f: [{ h: [27, 46.4], t: -90, w: [28, 49.5], a: [36, 50], hd: 0 }, { h: [25.5, 40.5], t: -117, w: [28, 49.5], a: [36, 50], hd: 24 }], kp: [0, -1], ep: [0, -1], lab: ["Subida", "Bajada"], dur: 2.4 },
   calfRaise: { f: [{ h: [30, 32], t: 0, w: [1, 13], a: [30, 50], ft: 90 }, { h: [30, 30], t: 0, w: [1, 13], a: [30, 48], ft: 135 }], hr: 1, eq: ["tool"], lab: ["Subida", "Bajada"], dur: 1.8 },
   swing: { trail: 1, kbArm: 1, arc: "sho", f: [{ h: [24, 34], t: 60, w: [29, 41], a: [30, 50] }, { h: [30, 32], t: 0, w: [43, 21], a: [30, 50] }], ep: [-0.3, 1], eq: ["tool"], lab: ["Impulso", "Vuelta"], tempo: [0.06, 0.75, 0.1, 0.85], dur: 1.6 },
-  plank: { f: [{ h: [25, 44], t: 85, w: [44, 50], a: [8, 48], ft: 180 }, { h: [25, 43.4], t: 85, w: [44, 50], a: [8, 48], ft: 180 }], ep: [-0.5, 1], lab: ["Sostené", "Sostené"], dur: 3 },
+  plank: { fn: p => ({ ...plankAt([8, 48], 9.4 + 0.8 * p), w: [44.4, 49.6], a: [8, 48], ft: 160 }), ep: [-0.5, 1], lab: ["Sostené", "Sostené"], dur: 3 },
   crunch: { f: [{ h: [30, 46.4], t: -90, w: [3, -3], a: [40, 50] }, { h: [30, 46.4], t: -60, w: [3, -3], a: [40, 50] }], hr: 1, kp: [0, -1], ep: [1, 0], lab: ["Subida", "Bajada"], dur: 2.2 },
   hangingLegRaise: { f: [{ h: [32, 29], t: 0, w: [32, 4], a: [32, 47] }, { h: [32, 29], t: -8, w: [32, 4], a: [41, 38] }], kp: [1, -1], ep: [0.3, 1], eq: ["bar"], lab: ["Subida", "Bajada"], dur: 2.4 },
   pallof: { f: [{ h: [30, 32], t: 0, w: [34, 26], a: [30, 50] }, { h: [30, 32], t: 0, w: [43, 24], a: [30, 50] }], ep: [0, 1], eq: ["cable", "handle"], pulley: [12, 26], tower: 6, lab: ["Extensión", "Vuelta"], dur: 2.6 },
-  nordic: { f: [{ h: [26, 41], t: 0, w: [4, 9], a: [17, 50], ft: -90 }, { h: [33.8, 45.5], t: 60, w: [4, 9], a: [17, 50], ft: -90 }], hr: 1, kp: [1, 1], ep: [0.5, 1], eq: ["anchor"], lab: ["Bajada", "Subida"], dur: 3 },
+  // De rodillas a cabeza en bloque, girando sobre la rodilla: baja lento, las manos frenan en el piso y empujan para volver.
+  nordic: { fn: p => {
+    const th = 72 * p, K = [24, 49], d = dir(th), c = ramp(p, 0.55, 0.92), sho = add(K, d, L.F + L.T);
+    return { h: add(K, d, L.F), t: th, hd: 0.15 * th, w: lp(add(sho, [4.5, 5]), [51, 50], c), a: [15, 49.5], ft: -90 };
+  }, kp: [1, 1], ep: [-1, 0.8], eq: ["anchor"], lab: ["Bajada", "Subida"], tempo: [0.25, 2.8, 0.35, 1.1], dur: 4.5 },
   lateralRaise: { arc: "sho", view: "front", f: [{ c: [32, 32], w: [7, 33], a: [4, 50] }, { c: [32, 32], w: [16, 20], a: [4, 50] }], eq: ["tool"], lab: ["Subida", "Bajada"], dur: 2.4 },
   cableFly: { arc: "sho", view: "front", f: [{ c: [32, 32], w: [17, 15], a: [5, 50] }, { c: [32, 32], w: [3, 27], a: [5, 50] }], eq: ["cables"], lab: ["Cierre", "Apertura"], dur: 2.6 }
 };
@@ -304,6 +314,7 @@ function polar(tpl, k) {
 }
 function pose(tpl, ph) {
   if (tpl.cyc) return tpl.cyc(ph);
+  if (tpl.fn) return tpl.fn(ph);
   if (tpl.seq) return seqPose(tpl, ph * tpl.dur);
   const A = tpl.f[0], B = tpl.f[1], k = {};
   for (const key in A) {
@@ -436,11 +447,18 @@ const EQD = {
   box: { back: 1, f(g, J, tpl) { const [x0, y0, x1] = tpl.box; px(g, x0 + 1, y0 + 3, 2, 52 - y0 - 3, P.frame); px(g, x1 - 3, y0 + 3, 2, 52 - y0 - 3, P.frame); rectO(g, x0, y0, x1 - x0, 3, P.pad); px(g, x0, y0, x1 - x0, 1, P.pad2); } },
   bar: { back: 1, f(g, J, tpl) { const y = Math.round(tpl.f[0].w[1]); px(g, 13, y - 2, 39, 3, P.out); px(g, 14, y - 1, 37, 1, P.frame); px(g, 13, y, 3, 52 - y, P.out); px(g, 14, y, 1, 52 - y, P.frame); px(g, 49, y, 3, 52 - y, P.out); px(g, 50, y, 1, 52 - y, P.frame); } },
   low: { back: 1, f(g, J, tpl) { const x = Math.round(tpl.f[0].w[0]), y = Math.round(tpl.f[0].w[1]); px(g, x - 1, y + 1, 3, 52 - y - 1, P.out); px(g, x, y + 2, 1, 52 - y - 2, P.frame); rectO(g, x - 1, y - 1, 3, 2, P.frame); } },
+  // Rack de costado: parante con agujeros detrás del cuerpo; barTip es la punta de la barra, por delante de la mano.
+  rack: { back: 1, f(g, J, tpl) { const x = Math.round(tpl.rackX) - 1; rectO(g, x, 14, 3, 38, P.tower2); for (let y = 17; y < 50; y += 4) px(g, x + 1, y, 1, 1, P.frame); rectO(g, x - 4, 50, 11, 2, P.tower2); } },
+  barTip: { f(g, J) { disc(g, J.hand[0], J.hand[1], 2.4, P.out); disc(g, J.hand[0], J.hand[1], 1.5, P.hub); } },
   cable: { back: 1, f(g, J, tpl) {
     const [qx, qy] = tpl.pulley, tx = tpl.tower;
     tower(g, tx, stroke(tpl, dist(J.hand, tpl.pulley), i => dist(solveSide(tpl, pose(tpl, i), lockSides(tpl)).hand, tpl.pulley)));
     if (qx < tx || qx > tx + 6) { const x0 = Math.min(qx, tx + 3), x1 = Math.max(qx, tx + 3); px(g, x0, qy - 2, x1 - x0 + 1, 3, P.out); px(g, x0, qy - 1, x1 - x0 + 1, 1, P.tower2); }
     line(g, [qx, qy], J.hand, 1, P.cable);
+    if (tpl.rope) { // soga: tramo grueso junto a la mano, con el nudo donde se une al cable
+      const v = sub([qx, qy], J.hand), n = Math.hypot(...v) || 1, k = add(J.hand, v, 8 / n);
+      seg(g, J.hand, k, 1.6, 1.6, P.out); seg(g, J.hand, k, 0.8, 0.8, "#d9b98a"); disc(g, k[0], k[1], 1.6, P.hub);
+    }
     disc(g, qx, qy, 2.3, P.out); disc(g, qx, qy, 1.4, P.frame);
   } },
   rails: { back: 1, f(g) { line(g, [32, 52], [62, 22], 4, P.out); line(g, [32, 52], [62, 22], 2, P.tower2); } },
@@ -503,7 +521,7 @@ const EQD = {
     line(g, add(c, q, -7), add(c, q, 7), 4, P.out); line(g, add(c, q, -7), add(c, q, 7), 2, P.frame);
   } },
   roller: { f(g, J) { disc(g, J.ank[0] + 1, J.ank[1] - 1, 2.6, P.out); disc(g, J.ank[0] + 1, J.ank[1] - 1, 1.7, P.pad); } },
-  anchor: { f(g, J) { rectO(g, J.ank[0] - 3, J.ank[1] - 4, 7, 2, P.pad); } }
+  anchor: { f(g, J) { const [x, y] = J.ank; rectO(g, x - 4, y - 7, 2, 9, P.frame); disc(g, x, y - 4, 3.2, P.out); disc(g, x, y - 4, 2.2, P.pad); px(g, x - 1, y - 6, 2, 1, P.pad2); } }
 };
 
 // fx: { blink: ojos cerrados, ex: exhalando, smile }
@@ -561,7 +579,8 @@ function solveSide(tpl, k, sides) {
   const hT = tgt(k.w, s1), hT2 = k.w2 ? tgt(k.w2, s2) : hT, aT = k.a, aT2 = k.a2 || aT;
   const bend = sides ? null : { arm: bendOf(s1, hT, ep), arm2: bendOf(s2, hT2, tpl.ep2 || ep), leg: bendOf(hip, aT, kp), leg2: bendOf(hip, aT2, tpl.kp2 || kp) };
   const sd = key => (sides ? sides[key] : bend[key][0]);
-  const [elb, hand] = ik(s1, hT, L.U, L.A, sd("arm"));
+  // k.e: codo dado a mano, para brazos que apuntan hacia la cámara y se ven acortados.
+  const [elb, hand] = k.e ? [add(s1, k.e), hT] : ik(s1, hT, L.U, L.A, sd("arm"));
   const [elb2, hand2] = k.w2 ? ik(s2, hT2, L.U, L.A, sd("arm2")) : [elb, hand];
   const [kne, ank] = ik(hip, aT, L.F, L.S, sd("leg"));
   const [kne2, ank2] = k.a2 ? ik(hip, aT2, L.F, L.S, sd("leg2")) : [kne, ank];
@@ -693,7 +712,7 @@ export function poseAt(name, time, fixed) {
   J.fx = fx;
   if (!still) {
     // La cabeza llega un instante después que el torso.
-    if (tpl.f) { J.ht = angLerp(J.ht, solveSide(tpl, at(time - 0.08), sd).ht, 0.8); J.hd = add(J.sho, dir(J.ht), L.HO); }
+    if (tpl.f || tpl.fn) { J.ht = angLerp(J.ht, solveSide(tpl, at(time - 0.08), sd).ht, 0.8); J.hd = add(J.sho, dir(J.ht), L.HO); }
     if (tpl.trail) { const p = solveSide(tpl, at(time - 0.05), sd); fx.trail = [[p.hand, J.hand], [p.hand2, J.hand2]]; }
     if (tpl.hits) fx.hits = tpl.hits.map(h => ({ x: since(h, 0.16), h })).filter(h => h.x >= 0).map(h => { const q = solveSide(tpl, pose(tpl, h.h / dur), sd); return { x: h.x, y: (q.hand[0] > q.hand2[0] ? q.hand : q.hand2)[1] }; });
   }
